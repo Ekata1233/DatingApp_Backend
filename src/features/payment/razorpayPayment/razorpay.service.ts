@@ -434,9 +434,19 @@ export async function createRazorpayOrderService(
 
     tickets: booking.tickets,
 
-    status: booking.status,
+status: booking.status,
 
-    currency: "INR",
+paymentStatus: booking.paymentStatus,
+
+refundStatus: booking.refundStatus,
+
+paidAmount: Number(booking.paidAmount),
+
+confirmedAt: booking.confirmedAt,
+
+expiresAt: booking.expiresAt,
+
+currency: "INR",
   };
 
 } else if (data.purpose === PaymentPurpose.BOOST) {
