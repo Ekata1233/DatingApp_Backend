@@ -67,6 +67,7 @@ model User {
   employmentVerifications          EmploymentVerification?
   EventBooking                     EventBooking[]
   eventReviews                     EventReview[]
+  businessReviews                  BusinessReview[]
   receivedNotifications            Notification[]                  @relation("ReceivedNotifications")
   sentNotifications                Notification[]                  @relation("SentNotifications")
   rosePurchases                    RosePurchase[]

@@ -38,9 +38,9 @@ export interface GuestListItem {
   userId: string | null;
   bookingId: string;
   bookingNumber: string;
-  bookingTicketId: string;
-  ticketId: string;
-  ticketType: string;
+  bookingTicketId: string | null;
+  ticketId: string | null;
+  ticketType: string | null;
 
   fullName: string;
   age: number | null;

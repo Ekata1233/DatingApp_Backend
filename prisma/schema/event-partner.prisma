@@ -92,6 +92,7 @@ model BusinessDetails {
   reviews                  PartnerReview[]
   hostActivityLogs         HostActivityLog[]
   venues                   OrganizerVenue[]
+  businessReviews          BusinessReview[]
   verifyId                 VerifyId?
   yourEvents               YourEvents?
 
@@ -546,6 +547,60 @@ model HostActivityLog {
   @@index([businessId, createdAt])
   @@index([performedById])
   @@map("host_activity_logs")
+}
+
+model BusinessReview {
+  id String @id @default(uuid()) @db.Uuid
+
+  // References
+  businessId  String @db.Uuid
+  userId      String @db.Uuid
+  eventId     String @db.Uuid
+  eventDateId String @db.Uuid
+  bookingId   String @db.Uuid
+
+  // Rating & Review
+  rating  Int
+  comment String?  @db.Text
+  photos  String[] @default([])
+
+  isVerifiedGuest Boolean @default(false)
+  isAnonymous     Boolean @default(false)
+
+  // Business Reply
+  reply     String?   @db.Text
+  repliedAt DateTime?
+
+  // Status
+  status BusinessReviewStatus @default(PUBLISHED)
+
+  // Soft Delete
+  isDeleted Boolean   @default(false)
+  deletedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  business  BusinessDetails @relation(fields: [businessId], references: [id])
+  user      User            @relation(fields: [userId], references: [id])
+  event     Event           @relation(fields: [eventId], references: [id])
+  eventDate EventDate       @relation(fields: [eventDateId], references: [id])
+  booking   EventBooking    @relation(fields: [bookingId], references: [id])
+
+  @@unique([businessId, userId, eventDateId])
+  @@index([businessId, status, isDeleted])
+  @@index([userId])
+  @@index([eventId])
+  @@index([eventDateId])
+  @@index([bookingId])
+  @@map("business_reviews")
+}
+
+enum BusinessReviewStatus {
+  PUBLISHED
+  HIDDEN
+  REJECTED
 }
 
 enum VenueArrangement {

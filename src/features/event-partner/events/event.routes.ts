@@ -20,54 +20,58 @@ import authMiddleware from "../../../middleware/auth.middleware";
 
 const router = Router();
 
-// Authentication and organizer authorization
-router.use(
-  partnerAuthMiddleware,
-  requirePartnerRole("ORGANIZER")
-);
+const organizerAccess = [partnerAuthMiddleware, requirePartnerRole("ORGANIZER")];
 
 // CREATE EVENT
 router.post(
   "/events/create",
+  organizerAccess,
   saveEventController
 );
 
 // UPDATE EVENT BY ID
 router.patch(
   "/events/:eventId/update",
+  organizerAccess,
   saveEventController
 );
 
 // GET ALL
 router.get(
   "/events/get-all",
+  organizerAccess,
   getAllEventsController
 );
 
 // GET BY ID
 router.get(
   "/events/:eventId/get",
+  organizerAccess,
   getEventByIdController
 );
 
 router.patch(
   "/events/:eventId/submit",
+  organizerAccess,
   submitEventController
 );
 
 // PUBLISH APPROVED EVENT
 router.patch(
   "/events/:eventId/publish",
+  organizerAccess,
   publishEventController
 );
 // Pause published event
 router.patch(
   "/events/:eventId/pause",
+  organizerAccess,
   pauseEventController
 );
 // Complete event occurrence
 router.patch(
   "/events/:eventId/complete",
+  organizerAccess,
   completeEventController
 );
 
@@ -77,11 +81,13 @@ router.patch(
 
 router.patch(
   "/events/:eventId/cancel",
+  organizerAccess,
   cancelEventController,
 );
 // SOFT DELETE
 router.delete(
   "/events/:eventId/delete",
+  organizerAccess,
   deleteEventController
 );
 
@@ -97,6 +103,7 @@ router.delete(
 
 router.post(
   "/events/:eventId/reactivate/create",
+  organizerAccess,
   createReactivationController
 );
 
@@ -104,6 +111,7 @@ router.post(
 
 router.patch(
   "/events/:eventId/reactivate/:reactivationId/update",
+  organizerAccess,
   updateReactivationController
 );
 
@@ -111,6 +119,7 @@ router.patch(
 
 router.get(
   "/events/:eventId/reactivate/get-all",
+  organizerAccess,
   getAllReactivationsController
 );
 
@@ -118,6 +127,7 @@ router.get(
 
 router.get(
   "/events/:eventId/reactivate/:reactivationId/get",
+  organizerAccess,
   getReactivationByIdController
 );
 
@@ -125,6 +135,7 @@ router.get(
 
 router.patch(
   "/events/:eventId/reactivate/:reactivationId/submit",
+  organizerAccess,
   submitReactivationController
 );
 
@@ -132,6 +143,7 @@ router.patch(
 
 router.patch(
   "/events/:eventId/reactivate/:reactivationId/publish",
+  organizerAccess,
   publishReactivationController
 );
 
@@ -141,6 +153,7 @@ router.patch(
 
 router.patch(
   "/events/:eventId/reactivate/:reactivationId/pause",
+  organizerAccess,
   pauseReactivationController,
 );
 
@@ -150,6 +163,7 @@ router.patch(
 
 router.patch(
   "/events/:eventId/reactivate/:reactivationId/complete",
+  organizerAccess,
   completeReactivationController,
 );
 
@@ -159,6 +173,7 @@ router.patch(
 
 router.patch(
   "/events/:eventId/reactivate/:reactivationId/cancel",
+  organizerAccess,
   cancelReactivationController,
 );
 
