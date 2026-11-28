@@ -209,16 +209,21 @@
 
 
 
-
 import {
   EventBookingStatus,
+  EventBookingPaymentStatus,
   EventTicketStatus,
+  PaymentPurpose,
+  PaymentStatus,
+  Payment,
+  Prisma,
 } from "@prisma/client";
 
 import QRCode from "qrcode";
+
 export async function confirmsEventBooking(
-  tx: any,
-  payment: any,
+  tx: Prisma.TransactionClient,
+  payment: Payment,
 ) {
   console.log(
     "========== CONFIRM EVENT BOOKING ==========",
@@ -230,36 +235,58 @@ export async function confirmsEventBooking(
     );
   }
 
+  if (payment.purpose !== PaymentPurpose.EVENT_BOOKING) {
+    throw new Error("Invalid payment purpose");
+  }
+
+  if (payment.status !== PaymentStatus.COMPLETED) {
+    throw new Error("Payment is not completed");
+  }
+
   // ==========================================
   // 1. GET EXACT BOOKING
   // ==========================================
 
-  const booking =
-    await tx.eventBooking.findFirst({
-      where: {
-        id: payment.referenceId,
-        userId: payment.userId,
-      },
+  const booking = await tx.eventBooking.findFirst({
+    where: {
+      id: payment.referenceId,
+      userId: payment.userId,
+    },
 
-      include: {
-        tickets: true,
-      },
-    });
+    include: {
+      tickets: true,
+    },
+  });
 
   if (!booking) {
+    throw new Error("Event booking not found");
+  }
+
+  // ==========================================
+  // 2. VALIDATE PAYMENT LINK
+  // ==========================================
+
+  if (
+    booking.paymentId &&
+    booking.paymentId !== payment.id
+  ) {
     throw new Error(
-      "Event booking not found",
+      "Payment does not belong to this booking",
     );
   }
 
   // ==========================================
-  // 2. IDEMPOTENCY
+  // 3. IDEMPOTENCY
   // ==========================================
 
   if (
-    booking.status ===
-    EventBookingStatus.CONFIRMED
+    booking.status === EventBookingStatus.CONFIRMED ||
+    booking.status === EventBookingStatus.ATTENDED
   ) {
+    if (booking.paymentId !== payment.id) {
+      throw new Error("Booking payment ID mismatch");
+    }
+
     console.log(
       "Event booking already confirmed:",
       booking.id,
@@ -269,10 +296,8 @@ export async function confirmsEventBooking(
   }
 
   if (
-    ![
-      EventBookingStatus.PENDING,
-      EventBookingStatus.PAYMENT_PENDING,
-    ].includes(booking.status)
+    booking.status !== EventBookingStatus.PENDING &&
+    booking.status !== EventBookingStatus.PAYMENT_PENDING
   ) {
     throw new Error(
       `Booking cannot be confirmed from status ${booking.status}`,
@@ -280,46 +305,136 @@ export async function confirmsEventBooking(
   }
 
   // ==========================================
-  // 3. PAYMENT CALCULATION
+  // 4. PAYMENT CALCULATION
   // ==========================================
 
-  const currentPaidAmount =
-    Number(booking.paidAmount || 0);
+  const paymentAmount = new Prisma.Decimal(
+    payment.amount,
+  );
 
-  const paymentAmount =
-    Number(payment.amount);
+  const totalAmount = new Prisma.Decimal(
+    booking.totalAmount,
+  );
 
-  const totalAmount =
-    Number(booking.totalAmount);
+  if (payment.currency !== "INR") {
+    throw new Error("Invalid payment currency");
+  }
 
-  const newPaidAmount =
-    currentPaidAmount +
-    paymentAmount;
+  if (
+    paymentAmount.lte(0) ||
+    !paymentAmount.equals(totalAmount)
+  ) {
+    throw new Error("Event booking payment amount mismatch");
+  }
 
-  const isFullyPaid =
-    newPaidAmount >= totalAmount;
+  const confirmedAt = new Date();
 
   // ==========================================
-  // 4. UPDATE BOOKING
+  // 5. VALIDATE TICKETS
   // ==========================================
 
-  const updatedBooking =
-    await tx.eventBooking.update({
+  if (
+    booking.tickets.length !== booking.ticketCount
+  ) {
+    throw new Error("Booking ticket count mismatch");
+  }
+
+  if (
+    booking.tickets.some(
+      (ticket) =>
+        ticket.status !== EventTicketStatus.PENDING,
+    )
+  ) {
+    throw new Error("Booking contains invalid ticket status");
+  }
+
+  // ==========================================
+  // 6. UPDATE BOOKING
+  // ==========================================
+
+  const updatedBooking = await tx.eventBooking.update({
+    where: {
+      id: booking.id,
+    },
+
+    data: {
+      paidAmount: paymentAmount,
+
+      paymentId: payment.id,
+
+      status: EventBookingStatus.CONFIRMED,
+
+      // NEW FIELD
+      paymentStatus: EventBookingPaymentStatus.PAID,
+
+      // NEW FIELD
+      confirmedAt,
+    },
+
+    include: {
+      tickets: true,
+    },
+  });
+
+  // ==========================================
+  // 7. CONFIRM TICKETS + GENERATE QR
+  // ==========================================
+
+  for (const ticket of updatedBooking.tickets) {
+    // Existing QR format retained
+
+    const qrData = JSON.stringify({
+      type: "EVENT_TICKET",
+
+      bookingId: updatedBooking.id,
+
+      bookingNumber: updatedBooking.bookingNumber,
+
+      ticketId: ticket.ticketId,
+
+      ticketType: ticket.ticketType,
+
+      eventId: updatedBooking.eventId,
+    });
+
+    const qrCodeUrl = await QRCode.toDataURL(
+      qrData,
+      {
+        errorCorrectionLevel: "H",
+        margin: 2,
+        width: 400,
+      },
+    );
+
+    await tx.eventBookingTicket.update({
       where: {
-        id: booking.id,
+        id: ticket.id,
       },
 
       data: {
-        paidAmount: Math.min(
-          newPaidAmount,
-          totalAmount,
-        ),
+        qrCodeUrl,
 
-        paymentId: payment.id,
+        status: EventTicketStatus.CONFIRMED,
 
-        status: isFullyPaid
-          ? EventBookingStatus.CONFIRMED
-          : EventBookingStatus.PAYMENT_PENDING,
+        // NEW FIELD
+        issuedAt: confirmedAt,
+      },
+    });
+
+    console.log(
+      "QR generated for ticket:",
+      ticket.ticketId,
+    );
+  }
+
+  // ==========================================
+  // 8. GET FINAL UPDATED BOOKING
+  // ==========================================
+
+  const finalBooking =
+    await tx.eventBooking.findUniqueOrThrow({
+      where: {
+        id: updatedBooking.id,
       },
 
       include: {
@@ -327,75 +442,21 @@ export async function confirmsEventBooking(
       },
     });
 
-  // ==========================================
-  // 5. CONFIRM TICKETS + QR
-  // ==========================================
-
-  if (isFullyPaid) {
-    for (
-      const ticket of
-        updatedBooking.tickets
-    ) {
-      if (
-        ticket.status ===
-        EventTicketStatus.CONFIRMED &&
-        ticket.qrCodeUrl
-      ) {
-        continue;
-      }
-
-      const qrData =
-        JSON.stringify({
-          type: "EVENT_TICKET",
-
-          bookingId:
-            updatedBooking.id,
-
-          bookingNumber:
-            updatedBooking.bookingNumber,
-
-          ticketId:
-            ticket.ticketId,
-
-          ticketType:
-            ticket.ticketType,
-
-          eventId:
-            updatedBooking.eventId,
-        });
-
-      const qrCodeUrl =
-        await QRCode.toDataURL(
-          qrData,
-          {
-            errorCorrectionLevel:
-              "H",
-
-            margin: 2,
-
-            width: 400,
-          },
-        );
-
-      await tx.eventBookingTicket.update({
-        where: {
-          id: ticket.id,
-        },
-
-        data: {
-          qrCodeUrl,
-
-          status:
-            EventTicketStatus.CONFIRMED,
-        },
-      });
-    }
-  }
-
   console.log(
-    "Event booking confirmed:",
-    updatedBooking.id,
+    "========== EVENT BOOKING CONFIRMED ==========",
   );
 
-  return updatedBooking;
+  console.log("Booking ID:", finalBooking.id);
+
+  console.log("Payment ID:", finalBooking.paymentId);
+
+  console.log("Booking status:", finalBooking.status);
+
+  console.log("Payment status:", finalBooking.paymentStatus);
+
+  console.log("Paid amount:", finalBooking.paidAmount);
+
+  console.log("Confirmed at:", finalBooking.confirmedAt);
+
+  return finalBooking;
 }

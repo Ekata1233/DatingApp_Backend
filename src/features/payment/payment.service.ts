@@ -895,15 +895,16 @@
 
 import { razorpay } from "../../config/razorpay";
   import { prisma } from "../../prisma/prismaClient";
-  import {
-    EventBookingStatus,
-    EventStatus,
-    PaymentPurpose,
-    PaymentStatus,
-    Prisma,
-    PurchasePaymentMethod,
-    StoreItemType,
-  } from "@prisma/client";
+ import {
+  EventBookingStatus,
+  EventBookingPaymentStatus,
+  EventStatus,
+  PaymentPurpose,
+  PaymentStatus,
+  Prisma,
+  PurchasePaymentMethod,
+  StoreItemType,
+} from "@prisma/client";
    import { randomUUID } from "node:crypto";
 import {
   verifyRazorpaySignature,
@@ -1142,10 +1143,13 @@ export const createEventBookingForPayment = async (
               couponCode: checkout.couponCode,
 
               totalAmount,
+paidAmount: new Prisma.Decimal(0),
 
-              paidAmount: new Prisma.Decimal(0),
+status: EventBookingStatus.PAYMENT_PENDING,
 
-              status: EventBookingStatus.PAYMENT_PENDING,
+paymentStatus: EventBookingPaymentStatus.UNPAID,
+
+confirmedAt: null,
 
               // ======================================
               // CREATE ALL TICKET RECORDS
