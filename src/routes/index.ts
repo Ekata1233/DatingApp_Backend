@@ -55,7 +55,7 @@ import giftRoutes from "../features/gift/gift.routes"
 import chatRoutes from "../features/chat/chat.routes";
 import mediaRoutes from "../features/chat/media/media.routes"
 import newMatchesRoutes from "../features/chat/match/match.routes"
-// import eventsRoutes from "../features/event/event.routes"
+import eventsBookingRoutes from "../features/event/event.routes"
 import admirersRoutes from "../features/admirer/admirer.routes"
 import userRoutes from "../features/user/management/user.route"
 import engagementtRoutes from "../features/engagement/engagement.route"
@@ -144,7 +144,7 @@ router.use("/user", mobileAuthRoutes, googleAuthRoutes, userManageRoutes, profil
 router.use("/user", blockRoutes)
 router.use("/user", reportRoutes)
 router.use("/user", feedRoutes)
-router.use("/user", detailsRoutes)
+router.use("/user", detailsRoutes,eventsBookingRoutes)
 
 
 
