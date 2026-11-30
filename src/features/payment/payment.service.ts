@@ -1083,30 +1083,194 @@ export const createEventBookingForPayment = async (
           // STEP 7 - PREPARE INDIVIDUAL TICKET RECORDS
           // ==========================================
 
-          const ticketRecords:
-            Prisma.EventBookingTicketCreateWithoutBookingInput[] =
-            [];
+  const ticketRecords:
+  Prisma.EventBookingTicketCreateWithoutBookingInput[] = [];
 
-          for (const ticket of checkout.ticketBreakdown) {
-            for (let i = 0; i < ticket.quantity; i++) {
-              ticketRecords.push({
-                ticketId:
-                  `TKT_${randomUUID().replace(/-/g, "")}`,
+const ticketCount = checkout.ticketCount;
 
-                ticketType: ticket.ticketType,
+if (!Number.isInteger(ticketCount) || ticketCount <= 0) {
+  throw new Error("Invalid ticket count");
+}
 
-                ticketAmount: new Prisma.Decimal(
-                  ticket.unitPrice,
-                ),
+const totalPlatformFee = new Prisma.Decimal(
+  checkout.platformFee,
+);
 
-                status: "PENDING",
-              });
-            }
-          }
+const totalGstAmount = new Prisma.Decimal(
+  checkout.gstAmount,
+);
 
-          if (ticketRecords.length !== checkout.ticketCount) {
-            throw new Error("Invalid generated ticket count");
-          }
+const totalCouponDiscount = new Prisma.Decimal(
+  checkout.couponDiscount ?? 0,
+);
+
+// Prepare individual tickets
+const individualTickets = checkout.ticketBreakdown.flatMap(
+  (ticket) =>
+    Array.from({ length: ticket.quantity }, () => ({
+      ticketType: ticket.ticketType,
+
+      basePrice: new Prisma.Decimal(
+        ticket.originalUnitPrice,
+      ),
+
+      ticketAmount: new Prisma.Decimal(
+        ticket.unitPrice,
+      ),
+    })),
+);
+
+if (individualTickets.length !== ticketCount) {
+  throw new Error("Invalid generated ticket count");
+}
+
+// Allocate amounts without losing paise
+const allocateAmount = (
+  amount: Prisma.Decimal,
+  weights: Prisma.Decimal[],
+) => {
+  const paise = amount.mul(100).toNumber();
+
+  if (!Number.isSafeInteger(paise) || paise < 0) {
+    throw new Error("Invalid allocation amount");
+  }
+
+  const totalWeight = weights.reduce(
+    (sum, weight) => sum.plus(weight),
+    new Prisma.Decimal(0),
+  );
+
+  if (totalWeight.isZero() && paise > 0) {
+    throw new Error("Invalid allocation weights");
+  }
+
+  let cumulativeWeight = new Prisma.Decimal(0);
+  let allocatedPaise = 0;
+
+  return weights.map((weight, index) => {
+    cumulativeWeight = cumulativeWeight.plus(weight);
+
+    const targetPaise =
+      index === weights.length - 1
+        ? paise
+        : totalWeight.isZero()
+          ? 0
+          : new Prisma.Decimal(paise)
+              .mul(cumulativeWeight)
+              .div(totalWeight)
+              .floor()
+              .toNumber();
+
+    const currentPaise = targetPaise - allocatedPaise;
+
+    allocatedPaise = targetPaise;
+
+    return new Prisma.Decimal(currentPaise).div(100);
+  });
+};
+
+// Distribute platform fee
+const platformFees = allocateAmount(
+  totalPlatformFee,
+  individualTickets.map(() => new Prisma.Decimal(1)),
+);
+
+// Distribute GST proportionally
+const gstAmounts = allocateAmount(
+  totalGstAmount,
+  individualTickets.map((ticket, index) =>
+    ticket.ticketAmount.plus(platformFees[index]),
+  ),
+);
+
+// Distribute coupon discount proportionally
+const couponDiscounts = allocateAmount(
+  totalCouponDiscount,
+  individualTickets.map((ticket, index) =>
+    ticket.ticketAmount
+      .plus(platformFees[index])
+      .plus(gstAmounts[index]),
+  ),
+);
+
+// Create ticket records
+for (let index = 0; index < individualTickets.length; index++) {
+  const ticket = individualTickets[index];
+
+  const basePrice = ticket.basePrice;
+
+  const ticketAmount = ticket.ticketAmount;
+
+  const discountAmount = basePrice.minus(ticketAmount);
+
+  const platformFee = platformFees[index];
+
+  const gstAmount = gstAmounts[index];
+
+  const ticketTotalAmount = ticketAmount
+    .plus(platformFee)
+    .plus(gstAmount)
+    .minus(couponDiscounts[index]);
+
+  if (discountAmount.lt(0) || ticketTotalAmount.lt(0)) {
+    throw new Error("Invalid individual ticket pricing");
+  }
+
+  ticketRecords.push({
+    ticketId: `TKT_${randomUUID().replace(/-/g, "")}`,
+
+    ticketType: ticket.ticketType,
+
+    // Pricing
+    basePrice,
+    discountAmount,
+    ticketAmount,
+    platformFee,
+    gstAmount,
+    totalAmount: ticketTotalAmount,
+
+    // Guest count
+    guestCount: ticket.ticketType === "COUPLE" ? 2 : 1,
+
+    // Status
+    status: "PENDING",
+
+    // QR generated after payment
+    qrCodeUrl: null,
+    qrTokenHash: null,
+
+    // Lifecycle
+    issuedAt: null,
+    cancelledAt: null,
+    checkedInAt: null,
+    checkedOutAt: null,
+
+    // Cancellation
+    cancellationReason: null,
+    cancelledById: null,
+    cancelledByType: null,
+
+    // Refund
+    refundedAmount: new Prisma.Decimal(0),
+  });
+}
+
+// Validate final ticket amount
+const calculatedTicketTotal = ticketRecords.reduce(
+  (sum, ticket) =>
+    sum.plus(
+      new Prisma.Decimal(
+        ticket.totalAmount?.toString() ?? "0",
+      ),
+    ),
+  new Prisma.Decimal(0),
+);
+
+if (!calculatedTicketTotal.equals(totalAmount)) {
+  throw new Error(
+    "Individual ticket totals do not match booking total",
+  );
+}
 
           // ==========================================
           // STEP 8 - CREATE EVENT BOOKING

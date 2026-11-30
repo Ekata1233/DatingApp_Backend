@@ -1,7 +1,7 @@
 import { Payment, Prisma } from "@prisma/client";
 
 import { confirmsEventBooking } from "../../handlers/event.handler";
-
+import { randomBytes, createHash } from "crypto";
 export async function fulfillEventBooking(
   tx: Prisma.TransactionClient,
   payment: Payment,
@@ -11,4 +11,4 @@ export async function fulfillEventBooking(
   }
 
   return confirmsEventBooking(tx, payment);
-}
+}confirmsEventBooking
