@@ -6,7 +6,7 @@ import { CheckInContext, CheckInDb, CheckOutInput, ConfirmCheckInInput, GetCheck
 type VerifyCheckInInput = {
   businessId: string;
   eventId: string;
-  eventDateId: string;
+  eventDateId?: string;
 } & (
   | {
       method: "QR";
@@ -188,69 +188,7 @@ export const verifyCheckInService = async (
   }
 
   // ==========================================
-  // 2. VALIDATE EVENT DATE
-  // ==========================================
-
-  const eventDate = await prisma.eventDate.findFirst({
-    where: {
-      id: eventDateId,
-      eventId,
-    },
-    select: {
-      id: true,
-      startDateTime: true,
-      endDateTime: true,
-      gateOpensAt: true,
-      timezone: true,
-      status: true,
-    },
-  });
-
-  if (!eventDate) {
-    throw new CheckInError(
-      404,
-      "Event date not found",
-      "EVENT_DATE_NOT_FOUND"
-    );
-  }
-
-  if (eventDate.status !== "SCHEDULED") {
-    throw new CheckInError(
-      400,
-      "Check-in is not available for this event date",
-      "EVENT_DATE_NOT_ACTIVE"
-    );
-  }
-
-  // ==========================================
-  // 3. VALIDATE CHECK-IN TIMING
-  // ==========================================
-
-  const checkInOpensAt =
-    eventDate.gateOpensAt ??
-    eventDate.startDateTime;
-
-  if (now < checkInOpensAt) {
-    throw new CheckInError(
-      400,
-      "Check-in has not opened yet",
-      "CHECK_IN_NOT_OPEN"
-    );
-  }
-
-  if (
-    eventDate.endDateTime &&
-    now >= eventDate.endDateTime
-  ) {
-    throw new CheckInError(
-      400,
-      "Check-in is closed. Event has ended",
-      "CHECK_IN_CLOSED"
-    );
-  }
-
-  // ==========================================
-  // 4. PREPARE TICKET SEARCH CONDITION
+  // 2. PREPARE TICKET SEARCH CONDITION
   // ==========================================
 
   let ticketWhere: Prisma.EventBookingTicketWhereInput;
@@ -278,7 +216,7 @@ export const verifyCheckInService = async (
   }
 
   // ==========================================
-  // 5. FIND TICKET
+  // 3. FIND TICKET
   // ==========================================
 
  const ticket = await prisma.eventBookingTicket.findFirst({
@@ -287,7 +225,7 @@ export const verifyCheckInService = async (
 
     booking: {
       eventId,
-      eventDateId,
+      ...(eventDateId ? { eventDateId } : {}),
 
       event: {
         businessDetailsId: businessId,
@@ -362,6 +300,68 @@ export const verifyCheckInService = async (
       404,
       "Invalid ticket or ticket does not belong to this event date",
       "TICKET_NOT_FOUND"
+    );
+  }
+
+  // ==========================================
+  // 4. VALIDATE THE BOOKED EVENT DATE
+  // ==========================================
+
+  const eventDate = await prisma.eventDate.findFirst({
+    where: {
+      id: ticket.booking.eventDateId,
+      eventId,
+    },
+    select: {
+      id: true,
+      startDateTime: true,
+      endDateTime: true,
+      gateOpensAt: true,
+      timezone: true,
+      status: true,
+    },
+  });
+
+  if (!eventDate) {
+    throw new CheckInError(
+      404,
+      "Event date not found",
+      "EVENT_DATE_NOT_FOUND"
+    );
+  }
+
+  if (eventDate.status !== "SCHEDULED") {
+    throw new CheckInError(
+      400,
+      "Check-in is not available for this event date",
+      "EVENT_DATE_NOT_ACTIVE"
+    );
+  }
+
+  // ==========================================
+  // 5. VALIDATE CHECK-IN TIMING
+  // ==========================================
+
+  const checkInOpensAt =
+    eventDate.gateOpensAt ??
+    eventDate.startDateTime;
+
+  if (now < checkInOpensAt) {
+    throw new CheckInError(
+      400,
+      "Check-in has not opened yet",
+      "CHECK_IN_NOT_OPEN"
+    );
+  }
+
+  if (
+    eventDate.endDateTime &&
+    now >= eventDate.endDateTime
+  ) {
+    throw new CheckInError(
+      400,
+      "Check-in is closed. Event has ended",
+      "CHECK_IN_CLOSED"
     );
   }
 

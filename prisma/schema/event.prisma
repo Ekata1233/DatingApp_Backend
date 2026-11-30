@@ -127,6 +127,7 @@ model Event {
   bookings        EventBooking[]
   reactivations   EventReactivation[]
   businessReviews BusinessReview[]
+  likes           EventLike[]
   organizerVenue  OrganizerVenue?     @relation(fields: [organizerVenueId], references: [id], onDelete: Restrict)
 
   // Ratings Summary
@@ -141,6 +142,7 @@ model Event {
   deletedAt     DateTime?
   pausedAt      DateTime?
   pauseReason   String?
+  resumedAt     DateTime?
   expiredAt     DateTime?
   reactivatedAt DateTime?
   completedAt   DateTime?
@@ -582,6 +584,7 @@ model EventBooking {
   tickets             EventBookingTicket[]
   histories           EventBookingHistory[]
   businessReviews     BusinessReview[]
+  waitlist            EventWaitlist?
 
   @@index([userId])
   @@index([eventId])
@@ -731,13 +734,35 @@ model EventWaitlist {
   expiresAt   DateTime?
   convertedAt DateTime?
   cancelledAt DateTime?
+  bookingId   String?             @unique @db.Uuid
+  booking     EventBooking?       @relation(fields: [bookingId], references: [id], onDelete: Restrict)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  // Prevent duplicate waitlist entries
+  @@unique([eventDateId, userId, ticketType])
+  // Queue and status management
   @@index([eventDateId, ticketType, status, createdAt])
+  @@index([eventDateId, status, createdAt])
   @@index([userId, status])
+  @@index([status, expiresAt])
   @@map("event_waitlists")
+}
+
+model EventLike {
+  id        String   @id @default(uuid()) @db.Uuid
+  eventId   String   @db.Uuid
+  userId    String   @db.Uuid
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  // One user can like an event only once
+  @@unique([eventId, userId])
+  @@index([userId, createdAt])
+  @@index([eventId, createdAt])
+  @@map("event_likes")
 }
 
 enum EventWaitlistStatus {

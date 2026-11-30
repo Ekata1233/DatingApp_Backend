@@ -18,22 +18,25 @@ const eventParamsSchema = z.object({
   eventId: z.string().uuid(),
 });
 
-const verifyCheckInSchema = z.discriminatedUnion(
-  "method",
-  [
-    z.object({
-      eventDateId: z.string().uuid(),
-      method: z.literal("QR"),
-      qrToken: z.string().trim().min(1).max(2048),
-    }),
+const eventDateIdSchema = z.string().uuid();
+const qrTicketSchema = z.object({
+  method: z.literal("QR"),
+  qrToken: z.string().trim().min(1).max(2048),
+});
+const manualTicketSchema = z.object({
+  method: z.literal("MANUAL"),
+  ticketId: z.string().trim().min(1).max(50),
+});
 
-    z.object({
-      eventDateId: z.string().uuid(),
-      method: z.literal("MANUAL"),
-      ticketId: z.string().trim().min(1).max(50),
-    }),
-  ]
-);
+const verifyCheckInSchema = z.discriminatedUnion("method", [
+  qrTicketSchema.extend({ eventDateId: eventDateIdSchema.optional() }),
+  manualTicketSchema.extend({ eventDateId: eventDateIdSchema.optional() }),
+]);
+
+const checkOutSchema = z.discriminatedUnion("method", [
+  qrTicketSchema.extend({ eventDateId: eventDateIdSchema }),
+  manualTicketSchema.extend({ eventDateId: eventDateIdSchema }),
+]);
 
 export async function checkOutController(req: Request, res: Response) {
   try {
@@ -43,7 +46,7 @@ export async function checkOutController(req: Request, res: Response) {
       return res.status(400).json({ success: false, message: "Invalid event ID" });
     }
 
-    const body = verifyCheckInSchema.safeParse(req.body);
+    const body = checkOutSchema.safeParse(req.body);
     if (!body.success) {
       return res.status(400).json({
         success: false,

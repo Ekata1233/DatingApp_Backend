@@ -131,6 +131,7 @@ model User {
   skills                           UserSkill[]
   verifications                    UserVerification[]
   eventWaitlists                   EventWaitlist[]
+  eventLikes                       EventLike[]
   eventBookingGuests               EventBookingGuest[]
   intention                        IntentionOption?                @relation(fields: [intentionId], references: [id])
   waitlist                         Waitlist?

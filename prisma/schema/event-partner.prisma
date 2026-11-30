@@ -276,6 +276,7 @@ model Host {
   phoneNumber               String
   email                     String?
   gender                    HostGender?
+  photoUrl                  String?
   languages                 String[]                     @default([])
   invitationTokenHash       String?                      @unique
   invitedAt                 DateTime                     @default(now())
@@ -296,6 +297,7 @@ model Host {
   onboardingStep            HostStep                     @default(INVITE_ACCEPTANCE)
   onboardingCompleted       Boolean                      @default(false)
   status                    HostStatus                   @default(INVITED)
+  deviceToken               String?
   emergencyContactName      String?
   emergencyContactPhone     String?
   joinedAt                  DateTime?
