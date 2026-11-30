@@ -4,7 +4,6 @@ import { prisma } from "../../../../prisma/prismaClient";
 
 import {
   GetEventPayoutInput,
-  EventPayoutSummary,
   EventPayoutServiceError,
 } from "./eventPayout.types";
 
@@ -219,24 +218,7 @@ export const getEventPayoutSummaryService =
     // 4. FETCH GLOBAL AMOUNT CONFIGURATION
     // ==========================================
 
-    const globalAmount =
-      await prisma.globalAmount.findFirst({
-        orderBy: {
-          createdAt: "asc",
-        },
-
-        select: {
-          gst: true,
-
-          gstTCS: true,
-
-          tds: true,
-
-          welvorsCommission: true,
-
-          eventPlatformFee: true,
-        },
-      });
+    const globalAmount = await getPayoutRates();
 
     if (!globalAmount) {
       throw new EventPayoutServiceError(
@@ -250,271 +232,148 @@ export const getEventPayoutSummaryService =
     // 5. GET PAID EVENT BOOKINGS
     // ==========================================
 
-    const bookings =
-      await prisma.eventBooking.findMany({
-        where: {
-          eventId,
+    const bookings = await prisma.eventBooking.findMany({
+      where: { eventId, eventDateId, ...payoutBookingWhere },
+      select: payoutBookingSelect,
+    });
 
-          eventDateId,
+    return calculateEventPayout(bookings, globalAmount).summary;
+  };
 
-          paymentStatus: "PAID",
+export const getPayoutRates = () =>
+  prisma.globalAmount.findFirst({
+    orderBy: { createdAt: "asc" },
+    select: { gst: true, gstTCS: true, tds: true, welvorsCommission: true },
+  });
 
-          status: {
-            in: [
-              "CONFIRMED",
-              "PARTIALLY_CANCELLED",
-              "CANCELLED",
-              "COMPLETED",
-              "ATTENDED",
-              "REFUND_PENDING",
-              "REFUNDED",
-            ],
-          },
-        },
+export const payoutBookingWhere = {
+  paymentStatus: "PAID",
+  status: {
+    in: [
+      "CONFIRMED",
+      "PARTIALLY_CANCELLED",
+      "CANCELLED",
+      "COMPLETED",
+      "ATTENDED",
+      "REFUND_PENDING",
+      "REFUNDED",
+    ],
+  },
+} satisfies Prisma.EventBookingWhereInput;
 
-        select: {
-          id: true,
+export const payoutBookingSelect = {
+  tickets: {
+    select: {
+      ticketAmount: true,
+      refundedAmount: true,
+      status: true,
+    },
+  },
+} satisfies Prisma.EventBookingSelect;
 
-          ticketCount: true,
+type PayoutBooking = Prisma.EventBookingGetPayload<{ select: typeof payoutBookingSelect }>;
+type PayoutRates = NonNullable<Awaited<ReturnType<typeof getPayoutRates>>>;
 
-          ticketAmount: true,
+export function calculateEventPayout(bookings: PayoutBooking[], globalAmount: PayoutRates) {
+  let grossTicketSales = decimal(0);
+  let totalRefundAmount = decimal(0);
+  let ticketCount = 0;
+  let refundCount = 0;
 
-          paidAmount: true,
+  for (const booking of bookings) {
+    if (booking.tickets.some((ticket) => ticket.refundedAmount.gt(0))) {
+      refundCount += 1;
+    }
 
-          refundAmount: true,
+    for (const ticket of booking.tickets) {
+      grossTicketSales = grossTicketSales.add(ticket.ticketAmount);
+      totalRefundAmount = totalRefundAmount.add(ticket.refundedAmount);
 
-          refundStatus: true,
-
-          tickets: {
-            select: {
-              id: true,
-
-              ticketAmount: true,
-
-              guestCount: true,
-
-              refundedAmount: true,
-
-              status: true,
-            },
-          },
-        },
-      });
-
-
-    // ==========================================
-    // 6. CALCULATE TICKET SALES
-    // ==========================================
-
-    let grossTicketSales = decimal(0);
-
-    let totalRefundAmount = decimal(0);
-
-    let ticketCount = 0;
-
-    let guestCount = 0;
-
-    for (const booking of bookings) {
-
-      for (const ticket of booking.tickets) {
-
-        grossTicketSales =
-          grossTicketSales.add(
-            ticket.ticketAmount,
-          );
-
-        // Only completed ticket-principal refunds
-        // should be recorded in refundedAmount.
-
-        totalRefundAmount =
-          totalRefundAmount.add(
-            ticket.refundedAmount,
-          );
-
-        // Active / valid ticket counts
-
-        if (
-          ticket.status !== "CANCELLED" &&
-          ticket.status !== "EXPIRED" &&
-          ticket.status !== "PENDING"
-        ) {
-          ticketCount += 1;
-
-          guestCount += ticket.guestCount;
-        }
+      if (!["CANCELLED", "EXPIRED", "PENDING"].includes(ticket.status)) {
+        ticketCount += 1;
       }
     }
+  }
 
-    grossTicketSales =
-      roundAmount(grossTicketSales);
+  grossTicketSales = roundAmount(grossTicketSales);
+  totalRefundAmount = roundAmount(totalRefundAmount);
+  if (totalRefundAmount.gt(grossTicketSales)) {
+    throw new EventPayoutServiceError(409, "Ticket refund amounts require reconciliation");
+  }
 
-    totalRefundAmount =
-      roundAmount(totalRefundAmount);
+  const ticketSales = roundAmount(grossTicketSales.sub(totalRefundAmount));
+  const ticketGSTAmount = roundAmount(
+    ticketSales.mul(globalAmount.gst).div(decimal(100).add(globalAmount.gst)),
+  );
+  const taxableTicketSales = roundAmount(ticketSales.sub(ticketGSTAmount));
+  const tdsAmount = calculatePercentage(ticketSales, globalAmount.tds);
+  const gstTCSAmount = calculatePercentage(taxableTicketSales, globalAmount.gstTCS);
+  const commissionAmount = calculatePercentage(ticketSales, globalAmount.welvorsCommission);
+  const gstOnCommissionAmount = calculatePercentage(commissionAmount, globalAmount.gst);
+  const totalDeductions = roundAmount(
+    tdsAmount.add(gstTCSAmount).add(commissionAmount).add(gstOnCommissionAmount),
+  );
+  const organizerReceivable = roundAmount(ticketSales.sub(totalDeductions));
 
-    if (
-      totalRefundAmount.gt(grossTicketSales)
-    ) {
-      throw new EventPayoutServiceError(
-        409,
-        "Ticket refund amounts require reconciliation",
-      );
-    }
+  const summary = {
+    title: "Payout so far",
 
-    const ticketSales = roundAmount(
-      grossTicketSales.sub(
-        totalRefundAmount,
-      ),
-    );
+    ticketSales: {
+      label: "Ticket sales",
+      ticketCount,
+      amount: Number(ticketSales),
+    },
 
+    tds: {
+      label: "TDS · Sec 194-O",
+      percentage: Number(globalAmount.tds),
+      amount: Number(tdsAmount),
+    },
 
-    // ==========================================
-    // 7. CALCULATE GST INCLUDED IN TICKETS
-    // ==========================================
+    gstTCS: {
+      label: "GST TCS · Sec 52",
+      percentage: Number(globalAmount.gstTCS),
+      amount: Number(gstTCSAmount),
+    },
 
-    // Example:
-    // 40700 × 18 / 118 = 6208.47
+    welvorsCommission: {
+      label: "Welvors commission",
+      percentage: Number(globalAmount.welvorsCommission),
+      amount: Number(commissionAmount),
+    },
 
-    const ticketGSTAmount = roundAmount(
-      ticketSales
-        .mul(globalAmount.gst)
-        .div(
-          decimal(100).add(
-            globalAmount.gst,
-          ),
-        ),
-    );
+    gstOnCommission: {
+      label: "GST on commission",
+      percentage: Number(globalAmount.gst),
+      amount: Number(gstOnCommissionAmount),
+    },
 
-    const taxableTicketSales = roundAmount(
-      ticketSales.sub(ticketGSTAmount),
-    );
+    youReceive: {
+      label: "You receive",
+      amount: Number(organizerReceivable),
+    },
 
+    ticketGST: {
+      percentage: Number(globalAmount.gst),
+      amount: Number(ticketGSTAmount),
+    },
 
-    // ==========================================
-    // 8. CALCULATE TDS - SECTION 194-O
-    // ==========================================
+    currency: "INR",
 
-    const tdsAmount =
-      calculatePercentage(
-        ticketSales,
+    isEstimated: true,
 
-        globalAmount.tds,
-      );
-
-
-    // ==========================================
-    // 9. CALCULATE GST TCS - SECTION 52
-    // ==========================================
-
-    const gstTCSAmount =
-      calculatePercentage(
-        taxableTicketSales,
-
-        globalAmount.gstTCS,
-      );
-
-
-    // ==========================================
-    // 10. CALCULATE WELVORS COMMISSION
-    // ==========================================
-
-    const commissionAmount =
-      calculatePercentage(
-        ticketSales,
-
-        globalAmount.welvorsCommission,
-      );
-
-
-    // ==========================================
-    // 11. CALCULATE GST ON COMMISSION
-    // ==========================================
-
-    const gstOnCommissionAmount =
-      calculatePercentage(
-        commissionAmount,
-
-        globalAmount.gst,
-      );
-
-
-    // ==========================================
-    // 12. CALCULATE TOTAL DEDUCTIONS
-    // ==========================================
-
-    const totalDeductions = roundAmount(
-      tdsAmount
-        .add(gstTCSAmount)
-        .add(commissionAmount)
-        .add(gstOnCommissionAmount),
-    );
-
-
-    // ==========================================
-    // 13. CALCULATE ORGANIZER RECEIVABLE
-    // ==========================================
-
-    const organizerReceivable =
-      roundAmount(
-        ticketSales.sub(totalDeductions),
-      );
-
-
- // ==========================================
-// 14. RETURN PAYOUT SUMMARY
-// ==========================================
-
-return {
-  title: "Payout so far",
-
-  ticketSales: {
-    label: "Ticket sales",
-    ticketCount,
-    amount: Number(ticketSales),
-  },
-
-  tds: {
-    label: "TDS · Sec 194-O",
-    percentage: Number(globalAmount.tds),
-    amount: Number(tdsAmount),
-  },
-
-  gstTCS: {
-    label: "GST TCS · Sec 52",
-    percentage: Number(globalAmount.gstTCS),
-    amount: Number(gstTCSAmount),
-  },
-
-  welvorsCommission: {
-    label: "Welvors commission",
-    percentage: Number(globalAmount.welvorsCommission),
-    amount: Number(commissionAmount),
-  },
-
-  gstOnCommission: {
-    label: "GST on commission",
-    percentage: Number(globalAmount.gst),
-    amount: Number(gstOnCommissionAmount),
-  },
-
-  youReceive: {
-    label: "You receive",
-    amount: Number(organizerReceivable),
-  },
-
-  ticketGST: {
-    percentage: Number(globalAmount.gst),
-    amount: Number(ticketGSTAmount),
-  },
-
-  currency: "INR",
-
-  isEstimated: true,
-
-  note:
-    `Includes ₹${Math.round(Number(ticketGSTAmount)).toLocaleString("en-IN")} ` +
-    `estimated GST on tickets. Where applicable, ` +
-    `you pay it in your GSTR-3B. ` +
-    `TCS & TDS are credited to your GSTIN / PAN ` +
-    `subject to applicable tax rules.`,
-};
+    note:
+      `Includes ₹${Math.round(Number(ticketGSTAmount)).toLocaleString("en-IN")} ` +
+      `estimated GST on tickets. Where applicable, ` +
+      `you pay it in your GSTR-3B. ` +
+      `TCS & TDS are credited to your GSTIN / PAN ` +
+      `subject to applicable tax rules.`,
   };
+  return {
+    summary,
+    grossTicketSales: Number(grossTicketSales),
+    refundAmount: Number(totalRefundAmount),
+    refundCount,
+    deductions: Number(totalDeductions),
+  };
+}
