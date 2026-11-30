@@ -1,3 +1,5 @@
+import { differenceInYears } from "date-fns";
+
 import {
   Prisma,
   EventBookingStatus,
@@ -234,155 +236,67 @@ export const getGuestListService = async (params: GetGuestListParams) => {
     throw new GuestListError("Event date not found", 404);
   }
 
-  // ======================================
-  // 3. BASE WHERE CONDITION
-  // ======================================
-
-  const baseWhere: Prisma.EventBookingGuestWhereInput = {
-    bookingTicket: {
-      booking: {
-        eventId,
-        eventDateId,
-      },
+  const baseWhere = { eventId, eventDateId };
+  const bookedTicketWhere: { status: { in: EventTicketStatus[] } } = {
+    status: {
+      in: [
+        EventTicketStatus.CONFIRMED,
+        EventTicketStatus.CHECKED_IN,
+        EventTicketStatus.CHECKED_OUT,
+        EventTicketStatus.ATTENDED,
+        EventTicketStatus.NO_SHOW,
+      ],
     },
   };
-
-  // ======================================
-  // 4. VALID BOOKED GUESTS
-  // ======================================
-
-  const bookedWhere: Prisma.EventBookingGuestWhereInput = {
+  const attendedTicketWhere: Prisma.EventBookingTicketWhereInput = {
     AND: [
-      baseWhere,
+      bookedTicketWhere,
+      { status: { not: EventTicketStatus.NO_SHOW }, checkedInAt: { not: null } },
+    ],
+  };
+  const noShowTicketWhere = { status: EventTicketStatus.NO_SHOW };
 
+  const bookedWhere: Prisma.EventBookingWhereInput = {
+    ...baseWhere,
+    paymentStatus: EventBookingPaymentStatus.PAID,
+    status: {
+      in: [
+        EventBookingStatus.CONFIRMED,
+        EventBookingStatus.PARTIALLY_CANCELLED,
+        EventBookingStatus.COMPLETED,
+        EventBookingStatus.ATTENDED,
+      ],
+    },
+    tickets: { some: bookedTicketWhere },
+  };
+  const checkedInWhere: Prisma.EventBookingWhereInput = {
+    AND: [bookedWhere, { tickets: { some: attendedTicketWhere } }],
+  };
+  const notArrivedWhere: Prisma.EventBookingWhereInput = {
+    AND: [
+      bookedWhere,
+      { tickets: { none: { OR: [attendedTicketWhere, noShowTicketWhere] } } },
+    ],
+  };
+  const cancelledWhere: Prisma.EventBookingWhereInput = {
+    ...baseWhere,
+    OR: [
+      { status: { in: [EventBookingStatus.CANCELLED, EventBookingStatus.REFUNDED] } },
       {
-        bookingTicket: {
-          status: {
-            in: [
-              EventTicketStatus.CONFIRMED,
-              EventTicketStatus.CHECKED_IN,
-              EventTicketStatus.CHECKED_OUT,
-              EventTicketStatus.ATTENDED,
-              EventTicketStatus.NO_SHOW,
-            ],
-          },
-
-          booking: {
-            paymentStatus: EventBookingPaymentStatus.PAID,
-
-            status: {
-              in: [
-                EventBookingStatus.CONFIRMED,
-                EventBookingStatus.PARTIALLY_CANCELLED,
-                EventBookingStatus.COMPLETED,
-                EventBookingStatus.ATTENDED,
-              ],
-            },
-          },
+        tickets: {
+          some: {},
+          every: { status: EventTicketStatus.CANCELLED },
         },
       },
     ],
   };
-
-  // ======================================
-  // 5. CHECKED-IN GUESTS
-  // ======================================
-
-  const checkedInWhere: Prisma.EventBookingGuestWhereInput = {
+  const noShowWhere: Prisma.EventBookingWhereInput = {
     AND: [
       bookedWhere,
-      {
-        checkedInAt: {
-          not: null,
-        },
-      },
+      { tickets: { some: noShowTicketWhere, none: attendedTicketWhere } },
     ],
   };
-
-  // ======================================
-  // 6. NOT ARRIVED GUESTS
-  // ======================================
-
-  const notArrivedWhere: Prisma.EventBookingGuestWhereInput = {
-    AND: [
-      bookedWhere,
-      {
-        checkedInAt: null,
-        isNoShow: false,
-      },
-      {
-        bookingTicket: {
-          status: {
-            not: EventTicketStatus.NO_SHOW,
-          },
-        },
-      },
-    ],
-  };
-
-  // ======================================
-  // 7. CANCELLED GUESTS
-  // ======================================
-
-  const cancelledWhere: Prisma.EventBookingGuestWhereInput = {
-    AND: [
-      baseWhere,
-
-      {
-        OR: [
-          {
-            bookingTicket: {
-              status: EventTicketStatus.CANCELLED,
-            },
-          },
-
-          {
-            bookingTicket: {
-              booking: {
-                status: {
-                  in: [
-                    EventBookingStatus.CANCELLED,
-                    EventBookingStatus.REFUNDED,
-                  ],
-                },
-              },
-            },
-          },
-        ],
-      },
-    ],
-  };
-
-  // ======================================
-  // 8. NO-SHOW GUESTS
-  // ======================================
-
-  const noShowWhere: Prisma.EventBookingGuestWhereInput = {
-    AND: [
-      bookedWhere,
-      {
-        checkedInAt: null,
-      },
-      {
-        OR: [
-          {
-            isNoShow: true,
-          },
-          {
-            bookingTicket: {
-              status: EventTicketStatus.NO_SHOW,
-            },
-          },
-        ],
-      },
-    ],
-  };
-
-  // ======================================
-  // 9. ALL GUESTS
-  // ======================================
-
-  const allWhere: Prisma.EventBookingGuestWhereInput = {
+  const allWhere: Prisma.EventBookingWhereInput = {
     OR: [bookedWhere, cancelledWhere],
   };
 
@@ -390,7 +304,7 @@ export const getGuestListService = async (params: GetGuestListParams) => {
   // 10. TYPE FILTER
   // ======================================
 
-  let selectedWhere: Prisma.EventBookingGuestWhereInput;
+  let selectedWhere: Prisma.EventBookingWhereInput;
 
   switch (type) {
     case "checked_in":
@@ -415,46 +329,19 @@ export const getGuestListService = async (params: GetGuestListParams) => {
   // 11. SEARCH FILTER
   // ======================================
 
-  const searchWhere: Prisma.EventBookingGuestWhereInput = search
+  const searchWhere: Prisma.EventBookingWhereInput = search
     ? {
         OR: [
-          {
-            fullName: {
-              contains: search,
-              mode: "insensitive",
-            },
-          },
-
-          {
-            bookingTicket: {
-              ticketId: {
-                contains: search,
-                mode: "insensitive",
-              },
-            },
-          },
-
-          {
-            bookingTicket: {
-              booking: {
-                bookingNumber: {
-                  contains: search,
-                  mode: "insensitive",
-                },
-              },
-            },
-          },
+          { user: { full_name: { contains: search, mode: "insensitive" } } },
+          { bookingNumber: { contains: search, mode: "insensitive" } },
+          { tickets: { some: { ticketId: { contains: search, mode: "insensitive" } } } },
         ],
       }
     : {};
 
-  const finalWhere: Prisma.EventBookingGuestWhereInput = {
+  const finalWhere: Prisma.EventBookingWhereInput = {
     AND: [selectedWhere, searchWhere],
   };
-
-  // ======================================
-  // 12. FETCH COUNTS AND GUESTS
-  // ======================================
 
   const [
     allCount,
@@ -464,88 +351,50 @@ export const getGuestListService = async (params: GetGuestListParams) => {
     cancelledCount,
     noShowCount,
     filteredCount,
-    guests,
+    bookings,
+    bookedGuestProfiles,
   ] = await prisma.$transaction(
     [
-      prisma.eventBookingGuest.count({
-        where: allWhere,
-      }),
-
-      prisma.eventBookingGuest.count({
-        where: bookedWhere,
-      }),
-
-      prisma.eventBookingGuest.count({
-        where: checkedInWhere,
-      }),
-
-      prisma.eventBookingGuest.count({
-        where: notArrivedWhere,
-      }),
-
-      prisma.eventBookingGuest.count({
-        where: cancelledWhere,
-      }),
-
-      prisma.eventBookingGuest.count({
-        where: noShowWhere,
-      }),
-
-      prisma.eventBookingGuest.count({
+      prisma.eventBooking.count({ where: allWhere }),
+      prisma.eventBooking.count({ where: bookedWhere }),
+      prisma.eventBooking.count({ where: checkedInWhere }),
+      prisma.eventBooking.count({ where: notArrivedWhere }),
+      prisma.eventBooking.count({ where: cancelledWhere }),
+      prisma.eventBooking.count({ where: noShowWhere }),
+      prisma.eventBooking.count({ where: finalWhere }),
+      prisma.eventBooking.findMany({
         where: finalWhere,
-      }),
-
-      prisma.eventBookingGuest.findMany({
-        where: finalWhere,
-
         skip,
         take: limit,
-
-        orderBy: [
-          {
-            fullName: "asc",
-          },
-          {
-            id: "asc",
-          },
-        ],
-
+        orderBy: [{ user: { full_name: "asc" } }, { id: "asc" }],
         select: {
           id: true,
           userId: true,
-          fullName: true,
-          age: true,
-          gender: true,
-          isPrimaryGuest: true,
-          checkedInAt: true,
-          checkedOutAt: true,
-          isNoShow: true,
-
-          bookingTicket: {
+          bookingNumber: true,
+          status: true,
+          createdAt: true,
+          user: {
+            select: { full_name: true, birth_date: true, gender: true },
+          },
+          tickets: {
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
             select: {
               id: true,
               ticketId: true,
               ticketType: true,
               status: true,
-
-              booking: {
-                select: {
-                  id: true,
-                  bookingNumber: true,
-                  status: true,
-                  paymentStatus: true,
-                  createdAt: true,
-                },
-              },
+              checkedInAt: true,
+              checkedOutAt: true,
             },
           },
         },
       }),
+      prisma.eventBooking.findMany({
+        where: bookedWhere,
+        select: { user: { select: { gender: true } } },
+      }),
     ],
-
-    {
-      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
-    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   );
 
   // ======================================
@@ -566,70 +415,24 @@ export const getGuestListService = async (params: GetGuestListParams) => {
   // FIRST WELVORS EVENT CHECK
   // ========================================
 
-  const guestUserIds = [
-    ...new Set(
-      guests
-        .map((guest) => guest.userId)
-        .filter((userId): userId is string => userId !== null),
-    ),
-  ];
+  const bookedUserIds = [...new Set(bookings.map((booking) => booking.userId))];
 
-  const previousAttendees =
-    guestUserIds.length > 0
-      ? await prisma.eventBookingGuest.findMany({
-          where: {
-            userId: {
-              in: guestUserIds,
-            },
-
-            checkedInAt: {
-              not: null,
-            },
-
-            bookingTicket: {
-              booking: {
-                eventDateId: {
-                  not: eventDateId,
-                },
-
-                eventDate: {
-                  startDateTime: {
-                    lt: eventDate.startDateTime,
-                  },
-                },
-              },
-            },
-          },
-
-          select: {
-            userId: true,
-          },
-
-          distinct: ["userId"],
-        })
-      : [];
+  const previousAttendees = bookedUserIds.length
+    ? await prisma.eventBooking.findMany({
+        where: {
+          userId: { in: bookedUserIds },
+          eventDateId: { not: eventDateId },
+          eventDate: { startDateTime: { lt: eventDate.startDateTime } },
+          tickets: { some: attendedTicketWhere },
+        },
+        select: { userId: true },
+        distinct: ["userId"],
+      })
+    : [];
 
   const previousAttendeeIds = new Set(
-    previousAttendees.map((guest) => guest.userId),
+    previousAttendees.map((booking) => booking.userId),
   );
-
-  // ========================================
-  // GENDER-WISE BOOKED GUEST COUNTS
-  // ========================================
-
-  const genderGroups = await prisma.eventBookingGuest.groupBy({
-    by: ["gender"],
-
-    where: bookedWhere,
-
-    _count: {
-      _all: true,
-    },
-
-    orderBy: {
-      gender: "asc",
-    },
-  });
 
   const genderCounts: GuestGenderCounts = {
     women: 0,
@@ -638,71 +441,67 @@ export const getGuestListService = async (params: GetGuestListParams) => {
     unknown: 0,
   };
 
-  for (const group of genderGroups) {
-    const gender = group.gender?.trim().toLowerCase();
-
-    const count = group._count._all;
+  for (const { user } of bookedGuestProfiles) {
+    const gender = user.gender?.toLowerCase();
 
     if (gender === "woman" || gender === "women" || gender === "female") {
-      genderCounts.women += count;
+      genderCounts.women += 1;
     } else if (gender === "man" || gender === "men" || gender === "male") {
-      genderCounts.men += count;
+      genderCounts.men += 1;
     } else if (!gender) {
-      genderCounts.unknown += count;
+      genderCounts.unknown += 1;
     } else {
-      genderCounts.other += count;
+      genderCounts.other += 1;
     }
   }
   // ======================================
   // 14. FORMAT GUEST RESPONSE
   // ======================================
 
-  const items: GuestListItem[] = guests.map((guest) => {
-    const ticket = guest.bookingTicket;
-    const booking = ticket.booking;
-
+  const items: GuestListItem[] = bookings.map((booking) => {
+    const activeTickets = booking.tickets.filter((ticket) =>
+      bookedTicketWhere.status.in.includes(ticket.status),
+    );
+    const attendedTicket = activeTickets.find(
+      (ticket) => ticket.status !== EventTicketStatus.NO_SHOW && ticket.checkedInAt,
+    );
+    const noShowTicket = activeTickets.find(
+      (ticket) => ticket.status === EventTicketStatus.NO_SHOW,
+    );
+    const ticket = attendedTicket ?? noShowTicket ?? activeTickets[0] ?? booking.tickets[0];
     const isCancelled =
-      ticket.status === EventTicketStatus.CANCELLED ||
       booking.status === EventBookingStatus.CANCELLED ||
-      booking.status === EventBookingStatus.REFUNDED;
+      booking.status === EventBookingStatus.REFUNDED ||
+      (booking.tickets.length > 0 &&
+        booking.tickets.every((ticket) => ticket.status === EventTicketStatus.CANCELLED));
 
-    let status: GuestAttendanceStatus;
-
+    let status: GuestAttendanceStatus = "NOT_ARRIVED";
     if (isCancelled) {
       status = "CANCELLED";
-    } else if (guest.checkedInAt) {
+    } else if (attendedTicket) {
       status = "CHECKED_IN";
-    } else if (guest.isNoShow || ticket.status === EventTicketStatus.NO_SHOW) {
+    } else if (noShowTicket) {
       status = "NO_SHOW";
-    } else {
-      status = "NOT_ARRIVED";
     }
 
-    return {
-      id: guest.id,
-      userId: guest.userId,
+    const fullName = booking.user.full_name?.trim() || "Booked user";
 
+    return {
+      id: booking.id,
+      userId: booking.userId,
       bookingId: booking.id,
       bookingNumber: booking.bookingNumber,
-
-      bookingTicketId: ticket.id,
-      ticketId: ticket.ticketId,
-      ticketType: ticket.ticketType,
-
-      fullName: guest.fullName,
-      age: guest.age,
-      gender: guest.gender,
-
-      initials: getInitials(guest.fullName),
-
+      bookingTicketId: ticket?.id ?? null,
+      ticketId: ticket?.ticketId ?? null,
+      ticketType: ticket?.ticketType ?? null,
+      fullName,
+      age: booking.user.birth_date ? differenceInYears(now, booking.user.birth_date) : null,
+      gender: booking.user.gender,
+      initials: getInitials(fullName),
       bookedAt: booking.createdAt,
       bookedLabel: getBookedLabel(booking.createdAt),
-
       status,
-      isFirstWelvorsEvent: guest.userId
-        ? !previousAttendeeIds.has(guest.userId)
-        : null,
-
+      isFirstWelvorsEvent: !previousAttendeeIds.has(booking.userId),
       attendanceLabel:
         status === "CHECKED_IN"
           ? "Checked in"
@@ -711,23 +510,12 @@ export const getGuestListService = async (params: GetGuestListParams) => {
             : status === "NO_SHOW"
               ? "No show"
               : "Not yet",
-
-      isPrimaryGuest: guest.isPrimaryGuest,
-
-      isCheckedIn: Boolean(guest.checkedInAt),
-
-      checkedInAt: guest.checkedInAt,
-      checkedOutAt: guest.checkedOutAt,
-
-      canCheckIn:
-        permissions.canCheckInGuests &&
-        isCheckInOpen &&
-        status === "NOT_ARRIVED" &&
-        booking.paymentStatus === EventBookingPaymentStatus.PAID &&
-        (booking.status === EventBookingStatus.CONFIRMED ||
-          booking.status === EventBookingStatus.PARTIALLY_CANCELLED) &&
-        (ticket.status === EventTicketStatus.CONFIRMED ||
-          ticket.status === EventTicketStatus.CHECKED_IN),
+      isPrimaryGuest: true,
+      isCheckedIn: status === "CHECKED_IN",
+      checkedInAt: attendedTicket?.checkedInAt ?? null,
+      checkedOutAt: attendedTicket?.checkedOutAt ?? null,
+      // Manual check-in requires a persisted guest ID.
+      canCheckIn: false,
     };
   });
 

@@ -117,16 +117,17 @@ model Event {
   cancellationReason  String?
 
   // Relations
-  photos         EventPhoto[]
-  dates          EventDate[]
-  venue          EventVenue?
-  experience     EventExperience[]
-  tripDetails    TripDetails?
-  faqs           EventFAQ[]
-  hosts          EventHost[]
-  bookings       EventBooking[]
-  reactivations  EventReactivation[]
-  organizerVenue OrganizerVenue?     @relation(fields: [organizerVenueId], references: [id], onDelete: Restrict)
+  photos          EventPhoto[]
+  dates           EventDate[]
+  venue           EventVenue?
+  experience      EventExperience[]
+  tripDetails     TripDetails?
+  faqs            EventFAQ[]
+  hosts           EventHost[]
+  bookings        EventBooking[]
+  reactivations   EventReactivation[]
+  businessReviews BusinessReview[]
+  organizerVenue  OrganizerVenue?     @relation(fields: [organizerVenueId], references: [id], onDelete: Restrict)
 
   // Ratings Summary
   averageRating Decimal @default(0) @db.Decimal(3, 2)
@@ -198,6 +199,7 @@ model EventDate {
   bookings          EventBooking[]
   ticketInventories EventTicketInventory[]
   eventWaitlists    EventWaitlist[]
+  businessReviews   BusinessReview[]
   reactivation      EventReactivation?     @relation(fields: [reactivationId], references: [id], onDelete: Restrict)
 
   createdAt   DateTime  @default(now())
@@ -579,6 +581,7 @@ model EventBooking {
   eventDate           EventDate                 @relation(fields: [eventDateId], references: [id], onDelete: Restrict)
   tickets             EventBookingTicket[]
   histories           EventBookingHistory[]
+  businessReviews     BusinessReview[]
 
   @@index([userId])
   @@index([eventId])

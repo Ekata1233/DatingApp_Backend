@@ -261,6 +261,7 @@ import orgnizerPanVerificationRoutes from "../features/event-partner/verificatio
 import orgnizerGSTVerificationRoutes from "../features/event-partner/verification/orgnizer/gst/gst-verification.routes"
 import eventCategoryRoutes from "../features/event-partner/event-category/event-category.routes"
 import eventsRoutes from "../features/event-partner/events/event.routes"
+import partnerEventReviewRoutes from "../features/event-partner/events/review/event-review.routes"
 import organizerBankAccountRoutes from "../features/event-partner/organizer-management/bank-account.routes"
 import organizerBrandPageRoutes from "../features/event-partner/organizer-management/brand-page.routes"
 import { admin } from "googleapis/build/src/apis/admin";
@@ -274,8 +275,10 @@ import invoicesRoutes from "../features/event-partner/organizer-management/invoi
 import guestRoutes from "../features/event-partner/organizer-management/guests/guest.routes"
 import eventCheckoutRoute from "../features/event-partner/events/event.routes"
 import userEventRoutes from "../features/user/events/userEvent.routes"
+import userEventReviewRoutes from "../features/user/events/reviews/user-event-review.routes"
 import hostEventRoutes from "../features/event-partner/host-management/host-events/host-event.routes"
 import payoutRoutes from "../features/event-partner/events/payout/eventPayout.routes"
+import checkInRoutes from "../features/event-partner/organizer-management/check-in/check-in.routes" 
 
 router.use("/event-partner",partnerAuthRoutes,emailVerificationRoutes,organizerRoutes)
 router.use("/event-partner/organizer-management/bank-account", organizerBankAccountRoutes);
@@ -288,14 +291,14 @@ router.use("/event/hosts/onboarding", scopedHostOnboardingRoutes);
 router.use("/event-partner", orgnizerPanVerificationRoutes , orgnizerGSTVerificationRoutes)
 
 router.use("/event-partner/host-management", hostEventRoutes)
-router.use("/event-partner",eventCategoryRoutes,eventsRoutes)
+router.use("/event-partner",eventCategoryRoutes,eventsRoutes,partnerEventReviewRoutes)
 router.use("/event-partner",calculateRevenueRoutes)
 
 router.use("/admin/",adminEventRoutes,adminEventReactivationRoutes)
-router.use("/event-partner/organizer-management/", invoicesRoutes, guestRoutes, payoutRoutes)
+router.use("/event-partner/organizer-management/", invoicesRoutes, guestRoutes, payoutRoutes, checkInRoutes)
 router.use("/event-partner/host-management", createHostRoutes)
 
-router.use("/users/", eventCheckoutRoute,userEventRoutes)
+router.use("/users/", userEventReviewRoutes, eventCheckoutRoute,userEventRoutes)
 
 
 router.use("/users-event/",userEventRoutes)
