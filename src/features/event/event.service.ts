@@ -96,8 +96,10 @@ const getPaymentMethod = (
 // HELPER: CHECK VERIFIED PAYMENT RECORD
 // ============================================
 
-const hasCompletedPayment = (
-  booking: EventBookingDetails,
+export const hasCompletedPayment = (
+  booking: Pick<EventBookingDetails, "id" | "userId" | "totalAmount" | "paidAmount" | "paymentStatus"> & {
+    payment: Pick<NonNullable<EventBookingDetails["payment"]>, "status" | "purpose" | "userId" | "referenceId" | "currency" | "amount"> | null;
+  },
 ) => {
   const payment = booking.payment;
 

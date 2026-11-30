@@ -32,6 +32,11 @@ export type ConfirmCheckInInput = CheckInContext & {
 
 export type CheckInDb = Prisma.TransactionClient;
 
+export type CheckOutInput = CheckInContext & { partnerId: string } & (
+  | { method: "QR"; qrToken: string }
+  | { method: "MANUAL"; ticketId: string }
+);
+
 // ==========================================
 // ERROR CLASS
 // Reuse if already present

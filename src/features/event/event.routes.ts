@@ -24,6 +24,8 @@ router.get(
 // MY TICKETS
 // ============================================
 
+//----------------NOT WORKING THIS API ----------------
+//----------------CHECK THIS API IN USER FOLDER-------------------
 router.get(
   "/event/my-ticket",
   authMiddleware,

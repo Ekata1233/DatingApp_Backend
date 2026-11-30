@@ -2,6 +2,7 @@ import { Router } from "express";
 
 import {
     confirmCheckInController,
+    checkOutController,
     getCheckInGuestsController,
     getCheckInSummaryController,
   verifyCheckInController,
@@ -56,6 +57,13 @@ router.post(
   partnerAuthMiddleware,
   requirePartnerRole("ORGANIZER"),
   confirmCheckInController
+);
+
+router.post(
+  "/events/:eventId/check-out",
+  partnerAuthMiddleware,
+  requirePartnerRole("ORGANIZER"),
+  checkOutController
 );
 
 export default router;

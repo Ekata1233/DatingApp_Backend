@@ -5,6 +5,7 @@ import {
   verifyCheckInService,
   CheckInError,
   confirmCheckInService,
+  checkOutService,
   getCheckInGuestsService,
   getCheckInSummaryService,
 } from "./check-in.service";
@@ -33,6 +34,30 @@ const verifyCheckInSchema = z.discriminatedUnion(
     }),
   ]
 );
+
+export async function checkOutController(req: Request, res: Response) {
+  try {
+    const { businessId, partnerId } = getCheckInOrganizer(req);
+    const params = eventParamsSchema.safeParse(req.params);
+    if (!params.success) {
+      return res.status(400).json({ success: false, message: "Invalid event ID" });
+    }
+
+    const body = verifyCheckInSchema.safeParse(req.body);
+    if (!body.success) {
+      return res.status(400).json({
+        success: false,
+        message: "Validation failed",
+        errors: body.error.flatten().fieldErrors,
+      });
+    }
+
+    const data = await checkOutService({ businessId, partnerId, ...params.data, ...body.data });
+    return res.json({ success: true, message: "Guest checked out successfully", data });
+  } catch (error) {
+    return handleCheckInError(error, res, "Failed to check out guest");
+  }
+}
 
 // ==========================================
 // VERIFY CHECK-IN CONTROLLER

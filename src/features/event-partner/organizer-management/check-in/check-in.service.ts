@@ -1,7 +1,7 @@
     import crypto from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../../../prisma/prismaClient";
-import { CheckInContext, CheckInDb, ConfirmCheckInInput, GetCheckInGuestsInput } from "./check-in.types";
+import { CheckInContext, CheckInDb, CheckOutInput, ConfirmCheckInInput, GetCheckInGuestsInput } from "./check-in.types";
 
 type VerifyCheckInInput = {
   businessId: string;
@@ -26,6 +26,118 @@ export class CheckInError extends Error {
   ) {
     super(message);
     this.name = "CheckInError";
+  }
+}
+
+function hashTicketQrToken(value: string) {
+  const scannedValue = value.trim();
+  const prefix = "WELVORS_TICKET:";
+  const token = scannedValue.startsWith(prefix) ? scannedValue.slice(prefix.length) : scannedValue;
+  if (!token) {
+    throw new CheckInError(400, "Invalid QR code", "INVALID_QR_CODE");
+  }
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+export async function checkOutService(params: CheckOutInput) {
+  const { businessId, eventId, eventDateId, partnerId, method } = params;
+  const identifier = method === "QR"
+    ? { qrTokenHash: hashTicketQrToken(params.qrToken) }
+    : { ticketId: params.ticketId.trim() };
+
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const { event, eventDate } = await validateCheckInEvent(params, tx);
+      if (event.status === "CANCELLED" || eventDate.status === "CANCELLED") {
+        throw new CheckInError(400, "This event has been cancelled", "EVENT_CANCELLED");
+      }
+
+      const ticket = await tx.eventBookingTicket.findFirst({
+        where: {
+          ...identifier,
+          booking: {
+            eventId,
+            eventDateId,
+            event: { businessDetailsId: businessId, isDeleted: false, deletedAt: null },
+          },
+        },
+        select: {
+          id: true,
+          ticketId: true,
+          status: true,
+          checkedInAt: true,
+          checkedOutAt: true,
+          cancelledAt: true,
+          booking: { select: { id: true, status: true } },
+        },
+      });
+      if (!ticket) {
+        throw new CheckInError(404, "Ticket not found for this event date", "TICKET_NOT_FOUND");
+      }
+
+      const result = {
+        eventId,
+        eventDateId,
+        ticketId: ticket.ticketId,
+        status: "CHECKED_OUT" as const,
+        checkedInAt: ticket.checkedInAt,
+      };
+      if (ticket.status === "CHECKED_OUT" && ticket.checkedOutAt) {
+        return { ...result, checkedOutAt: ticket.checkedOutAt, alreadyCheckedOut: true };
+      }
+
+      if (ticket.status === "CANCELLED" || ticket.cancelledAt || ticket.booking.status === "CANCELLED") {
+        throw new CheckInError(400, "This ticket has been cancelled", "TICKET_CANCELLED");
+      }
+      if (!ticket.checkedInAt || !["CHECKED_IN", "ATTENDED"].includes(ticket.status)) {
+        throw new CheckInError(409, "Only checked-in tickets can be checked out", "TICKET_NOT_CHECKED_IN");
+      }
+
+      const checkedOutAt = new Date();
+      const updated = await tx.eventBookingTicket.updateMany({
+        where: {
+          id: ticket.id,
+          status: ticket.status,
+          checkedInAt: ticket.checkedInAt,
+          checkedOutAt: null,
+          cancelledAt: null,
+        },
+        data: { status: "CHECKED_OUT", checkedOutAt },
+      });
+      if (updated.count !== 1) {
+        throw new CheckInError(409, "Ticket status has changed. Please try again", "CHECK_OUT_CONFLICT");
+      }
+
+      const guests = await tx.eventBookingGuest.updateMany({
+        where: {
+          bookingTicketId: ticket.id,
+          checkedInAt: { not: null },
+          checkedOutAt: null,
+          isNoShow: false,
+        },
+        data: { checkedOutAt },
+      });
+      await tx.eventBookingHistory.create({
+        data: {
+          bookingId: ticket.booking.id,
+          action: "TICKET_CHECKED_OUT",
+          previousStatus: ticket.booking.status,
+          newStatus: ticket.booking.status,
+          actorType: "ORGANIZER",
+          actorId: partnerId,
+          previousData: { ticketStatus: ticket.status, checkedOutAt: null },
+          newData: { ticketStatus: "CHECKED_OUT", checkedOutAt: checkedOutAt.toISOString() },
+          metadata: { eventId, eventDateId, ticketId: ticket.ticketId, method, guestCount: guests.count },
+        },
+      });
+
+      return { ...result, checkedOutAt, alreadyCheckedOut: false };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+      throw new CheckInError(409, "Another attendance update is in progress. Please try again", "CHECK_OUT_CONFLICT");
+    }
+    throw error;
   }
 }
 
@@ -144,26 +256,7 @@ export const verifyCheckInService = async (
   let ticketWhere: Prisma.EventBookingTicketWhereInput;
 
   if (method === "QR") {
-    const scannedValue = params.qrToken.trim();
-
-    const qrToken = scannedValue.startsWith(
-      "WELVORS_TICKET:"
-    )
-      ? scannedValue.slice("WELVORS_TICKET:".length)
-      : scannedValue;
-
-    if (!qrToken) {
-      throw new CheckInError(
-        400,
-        "Invalid QR code",
-        "INVALID_QR_CODE"
-      );
-    }
-
-    const qrTokenHash = crypto
-      .createHash("sha256")
-      .update(qrToken)
-      .digest("hex");
+    const qrTokenHash = hashTicketQrToken(params.qrToken);
 
     ticketWhere = {
       qrTokenHash,
@@ -1208,28 +1301,7 @@ export const confirmCheckInService = async (
   // ==========================================
 
   if (method === "QR") {
-    const scannedValue = params.qrToken.trim();
-
-    const qrToken = scannedValue.startsWith(
-      "WELVORS_TICKET:"
-    )
-      ? scannedValue.slice(
-          "WELVORS_TICKET:".length
-        )
-      : scannedValue;
-
-    if (!qrToken) {
-      throw new CheckInError(
-        400,
-        "Invalid QR code",
-        "INVALID_QR_CODE"
-      );
-    }
-
-    const qrTokenHash = crypto
-      .createHash("sha256")
-      .update(qrToken)
-      .digest("hex");
+    const qrTokenHash = hashTicketQrToken(params.qrToken);
 
     ticketWhere = {
       ticketId: normalizedTicketId,
