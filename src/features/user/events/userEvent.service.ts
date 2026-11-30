@@ -13,7 +13,7 @@ import {
 } from "./userEvent.repository";
 
 import { prisma } from "../../../prisma/prismaClient";
-import { getEventDateBookingSummary, getEventRatingAndReviews, getPublicEventHostDetails, getPublicRelatedEvents } from "../../event-partner/events/event.details.helper";
+import { getEventDateBookingSummary, getEventRatingAndReviews, getPublicEventHostDetails, getPublicRelatedEvents, getWhosJoining } from "../../event-partner/events/event.details.helper";
 
 // ======================================================
 // CONVERT DECIMAL TO NUMBER
@@ -961,20 +961,75 @@ export const getUserEventByIdService = async (
   // STEP 8 - WHO'S JOINING
   // ====================================================
 
-  const whosJoining = {
-    totalBookedUsers:
-      bookingSummary?.totalBookedUsers ?? 0,
+  // ====================================================
+// STEP 8 - WHO'S JOINING
+// ====================================================
 
-    // Attendee profiles require privacy authorization.
-    // Do not expose them through the public endpoint.
+const viewerBooking =
+  userId && eventDate
+    ? await prisma.eventBooking.findFirst({
+        where: {
+          userId,
 
-    users: [] as {
-      userId: string;
-      fullName: string | null;
-      photoUrl: string | null;
-      isGovernmentIdVerified: boolean;
-    }[],
-  };
+          eventId: event.id,
+
+          eventDateId: eventDate.id,
+
+          paymentStatus: "PAID",
+
+          status: {
+            in: [
+              "CONFIRMED",
+              "PARTIALLY_CANCELLED",
+              "ATTENDED",
+              "COMPLETED",
+            ],
+          },
+
+          refundStatus: {
+            not: "REFUNDED",
+          },
+
+          tickets: {
+            some: {
+              status: {
+                in: [
+                  "CONFIRMED",
+                  "CHECKED_IN",
+                  "CHECKED_OUT",
+                  "ATTENDED",
+                ],
+              },
+            },
+          },
+        },
+
+        select: {
+          id: true,
+        },
+      })
+    : null;
+
+// ====================================================
+// STEP 8 - WHO'S JOINING
+// ====================================================
+
+const whosJoining = eventDate
+  ? await getWhosJoining(
+      event.id,
+      eventDate.id,
+    )
+  : {
+      totalBookedUsers: 0,
+      users: [],
+    };
+
+console.log("[WHO'S JOINING]", {
+  eventId: event.id,
+  eventDateId: eventDate?.id,
+  totalBookedUsers: whosJoining.totalBookedUsers,
+  usersCount: whosJoining.users.length,
+});
 
   // ====================================================
   // STEP 9 - ORGANIZER BUSINESS DETAILS
