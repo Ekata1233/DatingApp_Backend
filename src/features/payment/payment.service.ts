@@ -905,7 +905,7 @@ import { razorpay } from "../../config/razorpay";
   PurchasePaymentMethod,
   StoreItemType,
 } from "@prisma/client";
-   import { randomUUID } from "node:crypto";
+   import { randomInt, randomUUID } from "node:crypto";
 import {
   verifyRazorpaySignature,
   verifyRazorpayWebhookSignature,
@@ -987,7 +987,51 @@ type CreateEventBookingPaymentInput = {
   // NEW
   ticketGuests?: EventBookingTicketGuestInput[];
 };
+// ======================================================
+// GENERATE UNIQUE EVENT TICKET ID
+// Format: WLV-EV-48210
+// ======================================================
 
+const generateEventTicketId = async (
+  tx: Prisma.TransactionClient,
+  reservedIds: Set<string>,
+): Promise<string> => {
+  const maxAttempts = 30;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const randomNumber = randomInt(10000, 100000);
+
+    const ticketId = `WLV-EV-${randomNumber}`;
+
+    // Check tickets generated in the current booking
+
+    if (reservedIds.has(ticketId)) {
+      continue;
+    }
+
+    // Check existing database tickets
+
+    const existingTicket =
+      await tx.eventBookingTicket.findUnique({
+        where: {
+          ticketId,
+        },
+        select: {
+          id: true,
+        },
+      });
+
+    if (!existingTicket) {
+      reservedIds.add(ticketId);
+
+      return ticketId;
+    }
+  }
+
+  throw new Error(
+    "Unable to generate unique event ticket ID",
+  );
+};
 export const createEventBookingForPayment = async (
   userId: string,
   data: CreateEventBookingPaymentInput,
@@ -1375,6 +1419,7 @@ const couponDiscounts = allocateAmount(
 );
 
 // Create ticket records
+const reservedTicketIds = new Set<string>();
 for (let index = 0; index < individualTickets.length; index++) {
   const ticket = individualTickets[index];
 
@@ -1397,7 +1442,7 @@ for (let index = 0; index < individualTickets.length; index++) {
     throw new Error("Invalid individual ticket pricing");
   }
 ticketRecords.push({
-  ticketId: `TKT_${randomUUID().replace(/-/g, "")}`,
+  ticketId: await generateEventTicketId(tx, reservedTicketIds),
 
   ticketType: ticket.ticketType,
 
@@ -1577,12 +1622,17 @@ confirmedAt: null,
         },
       );
     } catch (error) {
-      // Retry concurrent transaction conflicts
+      // Retry concurrent transaction conflicts and ticket ID collisions
 
       if (
         error instanceof
           Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2034" &&
+        (error.code === "P2034" ||
+          (error.code === "P2002" &&
+            (Array.isArray(error.meta?.target)
+              ? error.meta.target.includes("ticketId")
+              : typeof error.meta?.target === "string" &&
+                /(?:^|_)ticketId(?:_|$)/.test(error.meta.target)))) &&
         attempt < 2
       ) {
         continue;
@@ -1594,6 +1644,7 @@ confirmedAt: null,
 
   throw new Error("Event booking transaction retry exhausted");
 };
+
 
 
 // ============================================
