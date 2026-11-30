@@ -19,6 +19,7 @@ import {
   saveEventRelations,
 } from "./event.repository";
 import { prisma } from "../../../prisma/prismaClient";
+import { enrichEventDetails } from "./event.details.helper";
 
 // Identify event format
 const getEventFormat = (
@@ -718,13 +719,19 @@ export const getEventByIdService = async (
   businessId: string,
   eventId: string,
 ) => {
-  const event = await findOwnedEvent(eventId, businessId);
+  const event = await findOwnedEvent(
+    eventId,
+    businessId,
+  );
 
   if (!event) {
-    throw new EventServiceError("Event not found", 404);
+    throw new EventServiceError(
+      "Event not found",
+      404,
+    );
   }
 
-  return event;
+  return enrichEventDetails(event);
 };
 
 // ======================================================
@@ -1822,4 +1829,178 @@ export const cancelEventService = async (
 
 
 
+// ======================================================
+// RESUME PAUSED EVENT SERVICE
+// ======================================================
 
+export const resumeEventService = async (
+  businessId: string,
+  eventId: string,
+) => {
+  return prisma.$transaction(
+    async (tx) => {
+      const now = new Date();
+
+      // ==========================================
+      // STEP 1 - VALIDATE EVENT OWNERSHIP
+      // ==========================================
+
+      const event = await tx.event.findFirst({
+        where: {
+          id: eventId,
+          businessDetailsId: businessId,
+          isDeleted: false,
+          deletedAt: null,
+        },
+
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          eventReactiveStatus: true,
+        },
+      });
+
+      if (!event) {
+        throw new EventServiceError(
+          "Event not found",
+          404,
+        );
+      }
+
+      // ==========================================
+      // STEP 2 - VALIDATE EVENT STATUS
+      // ==========================================
+
+      if (event.status === "PUBLISHED") {
+        throw new EventServiceError(
+          "Event is already published",
+          409,
+        );
+      }
+
+      if (event.status !== "PAUSED") {
+        throw new EventServiceError(
+          "Only paused events can be resumed",
+          409,
+        );
+      }
+
+      // ==========================================
+      // STEP 3 - CHECK ACTIVE EVENT DATES
+      // ==========================================
+
+      const scheduledDates =
+        await tx.eventDate.count({
+          where: {
+            eventId,
+
+            status: "SCHEDULED",
+
+            OR: [
+              {
+                endDateTime: {
+                  gt: now,
+                },
+              },
+              {
+                endDateTime: null,
+
+                startDateTime: {
+                  gt: now,
+                },
+              },
+            ],
+          },
+        });
+
+      if (scheduledDates === 0) {
+        throw new EventServiceError(
+          "No active scheduled dates available. Please reactivate the event with new dates.",
+          409,
+        );
+      }
+
+      // ==========================================
+      // STEP 4 - RESUME EVENT
+      // ==========================================
+
+      const updatedEvent =
+        await tx.event.updateMany({
+          where: {
+            id: eventId,
+
+            businessDetailsId: businessId,
+
+            isDeleted: false,
+
+            deletedAt: null,
+
+            status: "PAUSED",
+          },
+
+          data: {
+  status: "PUBLISHED",
+  pausedAt: null,
+  pauseReason: null,
+  resumedAt: now,
+},
+        });
+
+      if (updatedEvent.count !== 1) {
+        throw new EventServiceError(
+          "Event status changed. Please retry.",
+          409,
+        );
+      }
+
+      // ==========================================
+      // STEP 5 - SYNC REACTIVATION LIFECYCLE
+      // ==========================================
+
+      await syncPublishedReactivationLifecycle(
+        tx,
+        eventId,
+        "PUBLISHED",
+        now,
+      );
+
+      // ==========================================
+      // STEP 6 - RETURN UPDATED EVENT
+      // ==========================================
+
+      return tx.event.findUniqueOrThrow({
+        where: {
+          id: eventId,
+        },
+
+        select: {
+          id: true,
+
+          title: true,
+
+          status: true,
+
+          eventReactiveStatus: true,
+
+          pausedAt: true,
+
+          pauseReason: true,
+resumedAt: true,
+          publishedAt: true,
+
+          updatedAt: true,
+        },
+      });
+    },
+
+    {
+      isolationLevel:
+        Prisma.TransactionIsolationLevel.Serializable,
+
+      maxWait: 5000,
+
+      timeout: 15000,
+    },
+  );
+};

@@ -24,6 +24,7 @@ import {
   pauseEventService,
   completeEventService,
   cancelEventService,
+  resumeEventService,
   
 } from "./event.service";
 
@@ -989,6 +990,50 @@ export const cancelEventController = async (
   } catch (error) {
     console.error(
       "[CANCEL EVENT] Error:",
+      error,
+    );
+
+    return handleEventError(error, res);
+  }
+};
+
+// ======================================================
+// RESUME PAUSED EVENT CONTROLLER
+// ======================================================
+
+export const resumeEventController = async (
+  req: Request,
+  res: Response,
+) => {
+  try {
+    // Validate organizer
+
+    const organizer = getOrganizer(req);
+
+    // Validate event ID
+
+    const eventId = eventIdSchema.parse(
+      req.params.eventId,
+    );
+
+    // Resume event
+
+    const result = await resumeEventService(
+      organizer.businessId,
+      eventId,
+    );
+
+    return res.status(200).json({
+      success: true,
+
+      message: "Event resumed successfully",
+
+      data: result,
+    });
+
+  } catch (error) {
+    console.error(
+      "[RESUME EVENT] Error:",
       error,
     );
 

@@ -13,6 +13,7 @@ import {
 } from "./userEvent.repository";
 
 import { prisma } from "../../../prisma/prismaClient";
+import { getEventDateBookingSummary, getEventRatingAndReviews, getPublicEventHostDetails, getPublicRelatedEvents } from "../../event-partner/events/event.details.helper";
 
 // ======================================================
 // CONVERT DECIMAL TO NUMBER
@@ -324,6 +325,10 @@ landmark:
 // GET PUBLISHED USER EVENT DETAILS BY ID
 // ======================================================
 
+// ======================================================
+// GET PUBLISHED USER EVENT DETAILS BY ID
+// ======================================================
+
 export const getUserEventByIdService = async (
   eventId: string,
   userId: string | null,
@@ -344,15 +349,8 @@ export const getUserEventByIdService = async (
     ? await getUserEventMembership(userId, now)
     : {
         packageType: "FREE" as const,
-
-        visibility:
-          EventVisibility.FREE_AND_PREMIUM,
+        visibility: EventVisibility.FREE_AND_PREMIUM,
       };
-
-  console.log("[USER EVENT DETAILS] Membership:", {
-    packageType: membership.packageType,
-    visibility: membership.visibility,
-  });
 
   // ====================================================
   // STEP 2 - NORMALIZE EVENT VISIBILITY
@@ -362,6 +360,11 @@ export const getUserEventByIdService = async (
     Array.isArray(membership.visibility)
       ? membership.visibility
       : [membership.visibility];
+
+  console.log("[USER EVENT DETAILS] Membership:", {
+    packageType: membership.packageType,
+    visibility: allowedVisibilities,
+  });
 
   // ====================================================
   // STEP 3 - AVAILABLE EVENT DATE FILTER
@@ -389,7 +392,7 @@ export const getUserEventByIdService = async (
   };
 
   // ====================================================
-  // STEP 4 - FETCH PUBLISHED EVENT DETAILS
+  // STEP 4 - FETCH COMPLETE EVENT DETAILS
   // ====================================================
 
   const event = await prisma.event.findFirst({
@@ -415,49 +418,62 @@ export const getUserEventByIdService = async (
       // ================================================
       // BASIC EVENT DETAILS
       // ================================================
-id: true,
-businessDetailsId: true,
 
-// ================================================
-// ORGANIZER BUSINESS DETAILS
-// ================================================
+      id: true,
 
-businessDetails: {
-  select: {
-    id: true,
-    legalName: true,
-    brandName: true,
-    logoUrl: true,
-
-    gstVerificationStatus: true,
-    panVerificationStatus: true,
-    mcaVerificationStatus: true,
-
-    _count: {
-      select: {
-        events: {
-          where: {
-            isDeleted: false,
-            deletedAt: null,
-          },
-        },
-      },
-    },
-  },
-},
+      businessDetailsId: true,
 
       eventDurationType: true,
+
       tripType: true,
 
       categoryId: true,
 
       title: true,
+
       tagline: true,
+
       about: true,
+
       visibility: true,
 
       highlightsCaption: true,
+
       experienceSubtitle: true,
+
+      // ================================================
+      // ORGANIZER BUSINESS DETAILS
+      // ================================================
+
+      businessDetails: {
+        select: {
+          id: true,
+
+          legalName: true,
+
+          brandName: true,
+
+          logoUrl: true,
+
+          gstVerificationStatus: true,
+
+          panVerificationStatus: true,
+
+          mcaVerificationStatus: true,
+
+          _count: {
+            select: {
+              events: {
+                where: {
+                  isDeleted: false,
+
+                  deletedAt: null,
+                },
+              },
+            },
+          },
+        },
+      },
 
       // ================================================
       // EVENT CATEGORY
@@ -466,11 +482,17 @@ businessDetails: {
       category: {
         select: {
           id: true,
+
           label: true,
+
           value: true,
+
           icon: true,
+
           eventDurationType: true,
+
           sortOrder: true,
+
           isActive: true,
         },
       },
@@ -492,11 +514,17 @@ businessDetails: {
 
         select: {
           id: true,
+
           eventId: true,
+
           photoUrl: true,
+
           photoType: true,
+
           sortOrder: true,
+
           createdAt: true,
+
           updatedAt: true,
         },
       },
@@ -514,19 +542,36 @@ businessDetails: {
 
         select: {
           id: true,
+
           eventId: true,
 
           startDateTime: true,
+
           endDateTime: true,
+
           gateOpensAt: true,
 
           timezone: true,
+
           status: true,
 
           isPrimary: true,
+
           isMoreDate: true,
 
           reactivationId: true,
+
+          // NEW - DATE WISE CAPACITY
+
+          totalGuestCapacity: true,
+
+          // NEW - BOOKING CONFIGURATION
+
+          bookingOpensAt: true,
+
+          bookingClosesAt: true,
+
+          isBookingEnabled: true,
         },
       },
 
@@ -539,29 +584,39 @@ businessDetails: {
           id: true,
 
           venueName: true,
+
           fullAddress: true,
-          
+
           venueType: true,
+
           venueCapacity: true,
 
           whySpecial: true,
+
           tags: true,
+
           photoUrl: true,
 
           exactMeetingPoint: true,
+
           distanceFromCity: true,
+
           landmark: true,
+
           parking: true,
+
           publicTransport: true,
 
           googleMapsLink: true,
+
           latitude: true,
+
           longitude: true,
         },
       },
 
       // ================================================
-      // EVENT EXPERIENCE
+      // SINGLE DAY EVENT EXPERIENCE
       // ================================================
 
       experience: {
@@ -571,13 +626,21 @@ businessDetails: {
 
         select: {
           id: true,
+
           icon: true,
+
           time: true,
+
           title: true,
+
           description: true,
+
           photoUrl: true,
+
           tags: true,
+
           location: true,
+
           sortOrder: true,
         },
       },
@@ -595,8 +658,11 @@ businessDetails: {
       totalCapacity: true,
 
       menCapacity: true,
+
       womenCapacity: true,
+
       otherCapacity: true,
+
       coupleCapacity: true,
 
       // ================================================
@@ -604,8 +670,11 @@ businessDetails: {
       // ================================================
 
       menEntryPrice: true,
+
       womenEntryPrice: true,
+
       otherEntryPrice: true,
+
       coupleEntryPrice: true,
 
       // ================================================
@@ -613,8 +682,11 @@ businessDetails: {
       // ================================================
 
       menDiscountPercentage: true,
+
       womenDiscountPercentage: true,
+
       otherDiscountPercentage: true,
+
       coupleDiscountPercentage: true,
 
       // ================================================
@@ -622,11 +694,19 @@ businessDetails: {
       // ================================================
 
       menDiscountedPrice: true,
+
       womenDiscountedPrice: true,
+
       otherDiscountedPrice: true,
+
       coupleDiscountedPrice: true,
 
+      // ================================================
+      // BOOKING CONFIGURATION
+      // ================================================
+
       maxTicketsPerPerson: true,
+
       waitlistEnabled: true,
 
       // ================================================
@@ -634,9 +714,13 @@ businessDetails: {
       // ================================================
 
       crowdMix: true,
+
       minAge: true,
+
       maxAge: true,
+
       groupSize: true,
+
       intent: true,
 
       // ================================================
@@ -644,6 +728,7 @@ businessDetails: {
       // ================================================
 
       included: true,
+
       notIncluded: true,
 
       // ================================================
@@ -651,6 +736,7 @@ businessDetails: {
       // ================================================
 
       whatToBring: true,
+
       dressCode: true,
 
       // ================================================
@@ -658,7 +744,9 @@ businessDetails: {
       // ================================================
 
       groupChatTitle: true,
+
       groupChatDescription: true,
+
       groupChatOpensAt: true,
 
       // ================================================
@@ -666,25 +754,26 @@ businessDetails: {
       // ================================================
 
       reminderTitle: true,
+
       reminderDescription: true,
+
       reminderTimes: true,
 
       // ================================================
-      // PUBLIC HOST DETAILS
+      // EVENT HOST DETAILS
       // ================================================
 
       hostId: true,
-      hostPhotoUrl: true,
-      hostTitle: true,
-      hostSpeciality: true,
-      hostLanguages: true,
-      hostMessage: true,
 
-      host: {
-        select: {
-          id: true,
-        },
-      },
+      hostPhotoUrl: true,
+
+      hostTitle: true,
+
+      hostSpeciality: true,
+
+      hostLanguages: true,
+
+      hostMessage: true,
 
       // ================================================
       // AFTER EVENT
@@ -697,8 +786,11 @@ businessDetails: {
       // ================================================
 
       cancellationPolicy: true,
+
       cancellationDescription: true,
+
       refundPolicy: true,
+
       reschedulingPolicy: true,
 
       // ================================================
@@ -706,51 +798,60 @@ businessDetails: {
       // ================================================
 
       rules: true,
+
       safetyOptions: true,
 
       // ================================================
       // MULTI DAY TRIP DETAILS
       // ================================================
 
-     // ================================================
-// COMPLETE MULTI DAY TRIP DETAILS
-// ================================================
+      tripDetails: {
+        include: {
+          // COMPLETE DAY WISE ITINERARY
 
-tripDetails: {
-  include: {
-    // COMPLETE DAY-WISE ITINERARY
+          days: {
+            orderBy: {
+              dayNumber: "asc",
+            },
 
-    days: {
-      orderBy: {
-        dayNumber: "asc",
-      },
+            include: {
+              stops: {
+                orderBy: {
+                  sortOrder: "asc",
+                },
+              },
 
-      include: {
-        stops: {
-          orderBy: {
-            sortOrder: "asc",
+              games: {
+                orderBy: {
+                  sortOrder: "asc",
+                },
+              },
+
+              stay: true,
+            },
+          },
+
+          // COMPLETE STAY DETAILS
+
+          stays: true,
+
+          // PLACES TO VISIT
+
+          places: {
+            orderBy: {
+              sortOrder: "asc",
+            },
+          },
+
+          // ROOM OPTIONS
+
+          roomOptions: {
+            orderBy: {
+              sortOrder: "asc",
+            },
           },
         },
-
-        games: true,
-
-        stay: true,
       },
-    },
-
-    // COMPLETE STAY DETAILS
-
-    stays: true,
-
-    // PLACES TO VISIT
-
-    places: true,
-
-    // ROOM OPTIONS
-
-    roomOptions: true,
-  },
-},
 
       // ================================================
       // EVENT FAQS
@@ -763,8 +864,11 @@ tripDetails: {
 
         select: {
           id: true,
+
           question: true,
+
           answer: true,
+
           sortOrder: true,
         },
       },
@@ -774,6 +878,7 @@ tripDetails: {
       // ================================================
 
       averageRating: true,
+
       totalReviews: true,
 
       // ================================================
@@ -781,6 +886,7 @@ tripDetails: {
       // ================================================
 
       status: true,
+
       publishedAt: true,
     },
   });
@@ -808,82 +914,298 @@ tripDetails: {
   const eventDate = event.dates[0] ?? null;
 
   // ====================================================
-  // STEP 7 - PREPARE EVENT DETAILS RESPONSE
+  // STEP 7 - FETCH NEW EVENT DETAILS
   // ====================================================
 
- const { businessDetails, ...eventDetails } = event;
+  const [
+    host,
+    bookingSummary,
+    ratingAndReviews,
+    relatedEvents,
+  ] = await Promise.all([
+    // ================================================
+    // COMPLETE PUBLIC HOST DETAILS
+    // ================================================
 
-// ================================================
-// ORGANIZER VERIFICATION
-// ================================================
+    getPublicEventHostDetails(event),
 
-const isVerifiedOrganizer = businessDetails
-  ? (
-      businessDetails.gstVerificationStatus === "VERIFIED" ||
-      businessDetails.panVerificationStatus === "VERIFIED"
-    ) &&
-    businessDetails.mcaVerificationStatus === "VERIFIED"
-  : false;
+    // ================================================
+    // BOOKING AND SEAT AVAILABILITY
+    // ================================================
 
-// ================================================
-// PREPARE RESPONSE
-// ================================================
+    eventDate
+      ? getEventDateBookingSummary(
+          event,
+          eventDate.id,
+        )
+      : Promise.resolve(null),
 
-const result = {
-  ...eventDetails,
+    // ================================================
+    // EVENT RATING AND REVIEWS
+    // ================================================
 
-  organizer: businessDetails
-    ? {
-        businessId: businessDetails.id,
-        legalName: businessDetails.legalName,
-        brandName: businessDetails.brandName,
-        logoUrl: businessDetails.logoUrl,
+    getEventRatingAndReviews(event.id),
 
-        isVerifiedOrganizer,
+    // ================================================
+    // RELATED EVENTS FROM SAME CATEGORY
+    // ================================================
 
-        totalEvents: businessDetails._count.events,
-      }
-    : null,
+    getPublicRelatedEvents(
+      event.id,
+      event.categoryId,
+      allowedVisibilities,
+    ),
+  ]);
 
-  isAuthenticated: !!userId,
+  // ====================================================
+  // STEP 8 - WHO'S JOINING
+  // ====================================================
 
-  packageType: membership.packageType,
+  const whosJoining = {
+    totalBookedUsers:
+      bookingSummary?.totalBookedUsers ?? 0,
 
-  currency: "INR",
+    // Attendee profiles require privacy authorization.
+    // Do not expose them through the public endpoint.
 
-  eventDateId: eventDate?.id ?? null,
+    users: [] as {
+      userId: string;
+      fullName: string | null;
+      photoUrl: string | null;
+      isGovernmentIdVerified: boolean;
+    }[],
+  };
 
-  startDateTime:
-    eventDate?.startDateTime ?? null,
+  // ====================================================
+  // STEP 9 - ORGANIZER BUSINESS DETAILS
+  // ====================================================
 
-  endDateTime:
-    eventDate?.endDateTime ?? null,
+  const {
+    businessDetails,
+    tripDetails,
+    ...eventDetails
+  } = event;
 
-  startDay: eventDate
-    ? getDayName(
-        eventDate.startDateTime,
-        eventDate.timezone,
-      )
-    : null,
+  // ====================================================
+  // STEP 10 - ORGANIZER VERIFICATION
+  // ====================================================
 
-  timezone: eventDate?.timezone ?? null,
+  const isVerifiedOrganizer = businessDetails
+    ? (
+        businessDetails.gstVerificationStatus ===
+          "VERIFIED" ||
+        businessDetails.panVerificationStatus ===
+          "VERIFIED"
+      ) &&
+      businessDetails.mcaVerificationStatus ===
+        "VERIFIED"
+    : false;
 
-  coverPhoto:
-    event.photos.find(
-      (photo) => photo.photoType === "EVENT",
-    )?.photoUrl ?? null,
-};
+  // ====================================================
+  // STEP 11 - REMOVE PRIVATE TRIP INFORMATION
+  // ====================================================
+
+  const sanitizeStay = (
+    stay: NonNullable<
+      typeof tripDetails
+    >["stays"][number],
+  ) => {
+    const {
+      address,
+      contact,
+      ...publicStay
+    } = stay;
+
+    return publicStay;
+  };
+
+  const publicTripDetails = tripDetails
+    ? (() => {
+        const {
+          vehicleOperator,
+          vehicleModel,
+          vehicleCapacity,
+          vehicleSpecs,
+          onBoard,
+          safetyNoteTitle,
+          safetyNote,
+          stays,
+          days,
+          ...publicTrip
+        } = tripDetails;
+
+        return {
+          ...publicTrip,
+
+          stays: stays.map(sanitizeStay),
+
+          days: days.map((day) => ({
+            ...day,
+
+            stay: day.stay
+              ? sanitizeStay(day.stay)
+              : null,
+          })),
+        };
+      })()
+    : null;
+
+  // ====================================================
+  // STEP 12 - PREPARE FINAL EVENT DETAILS RESPONSE
+  // ====================================================
+
+  const result = {
+    // ================================================
+    // ALL EXISTING EVENT DETAILS
+    // ================================================
+
+    ...eventDetails,
+
+    tripDetails: publicTripDetails,
+
+    // ================================================
+    // ORGANIZER DETAILS
+    // ================================================
+
+    organizer: businessDetails
+      ? {
+          businessId: businessDetails.id,
+
+          legalName: businessDetails.legalName,
+
+          brandName: businessDetails.brandName,
+
+          logoUrl: businessDetails.logoUrl,
+
+          isVerifiedOrganizer,
+
+          totalEvents:
+            businessDetails._count.events,
+        }
+      : null,
+
+    // ================================================
+    // USER MEMBERSHIP
+    // ================================================
+
+    isAuthenticated: !!userId,
+
+    packageType: membership.packageType,
+
+    currency: "INR",
+
+    // ================================================
+    // SELECTED EVENT DATE DETAILS
+    // ================================================
+
+    eventDateId: eventDate?.id ?? null,
+
+    selectedEventDateId:
+      eventDate?.id ?? null,
+
+    startDateTime:
+      eventDate?.startDateTime ?? null,
+
+    endDateTime:
+      eventDate?.endDateTime ?? null,
+
+    startDay: eventDate
+      ? getDayName(
+          eventDate.startDateTime,
+          eventDate.timezone,
+        )
+      : null,
+
+    timezone: eventDate?.timezone ?? null,
+
+    // ================================================
+    // EVENT COVER PHOTO
+    // ================================================
+
+    coverPhoto:
+      event.photos.find(
+        (photo) => photo.photoType === "EVENT",
+      )?.photoUrl ?? null,
+
+    // ================================================
+    // NEW - COMPLETE HOST DETAILS
+    // ================================================
+
+    host,
+
+    // ================================================
+    // NEW - BOOKING SUMMARY
+    // ================================================
+
+    bookingSummary,
+
+    // ================================================
+    // NEW - WHO'S JOINING
+    // ================================================
+
+    whosJoining,
+
+    // ================================================
+    // NEW - EVENT RATING AND REVIEWS
+    // ================================================
+
+    averageRating:
+      ratingAndReviews.averageRating,
+
+    totalReviews:
+      ratingAndReviews.totalReviews,
+
+    ratingAndReviews,
+
+    // ================================================
+    // NEW - RELATED EVENTS
+    // ================================================
+
+    relatedEventsCount: relatedEvents.length,
+
+    relatedEvents,
+  };
+
+  // ====================================================
+  // STEP 13 - SUCCESS LOG
+  // ====================================================
 
   console.log(
     "[USER EVENT DETAILS] Event fetched successfully:",
     {
       eventId: event.id,
+
       title: event.title,
+
       packageType: membership.packageType,
+
       totalPhotos: event.photos.length,
+
       totalDates: event.dates.length,
+
+      totalBookedUsers:
+        bookingSummary?.totalBookedUsers ?? 0,
+
+      totalBookedTickets:
+        bookingSummary?.totalBookedTickets ?? 0,
+
+      totalBookedSeats:
+        bookingSummary?.totalBookedSeats ?? 0,
+
+      averageRating:
+        ratingAndReviews.averageRating,
+
+      totalReviews:
+        ratingAndReviews.totalReviews,
+
+      relatedEventsCount:
+        relatedEvents.length,
     },
   );
+
+  // ====================================================
+  // STEP 14 - RETURN COMPLETE RESPONSE
+  // ====================================================
 
   return result;
 };
