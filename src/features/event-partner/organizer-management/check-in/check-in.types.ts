@@ -20,7 +20,6 @@ export type GetCheckInGuestsInput = CheckInContext & {
 export type ConfirmCheckInInput = CheckInContext & {
   partnerId: string;
   ticketId: string;
-  guestIds: string[];
 } & (
   | {
       method: "QR";

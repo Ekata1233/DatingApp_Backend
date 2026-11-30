@@ -156,13 +156,19 @@ export const getAllUserEventsService = async (
         isMoreDate: date.isMoreDate,
       })),
 
-      // VENUE DETAILS
+    // VENUE DETAILS
 
-      venueName:
-        event.venue?.venueName ?? null,
+venueName:
+  event.venue?.venueName ?? null,
 
-      fullAddress:
-        event.venue?.fullAddress ?? null,
+fullAddress:
+  event.venue?.fullAddress ?? null,
+
+distanceFromCity:
+  event.venue?.distanceFromCity ?? null,
+
+landmark:
+  event.venue?.landmark ?? null,
 
       // PRICE TYPE
 
@@ -534,6 +540,7 @@ businessDetails: {
 
           venueName: true,
           fullAddress: true,
+          
           venueType: true,
           venueCapacity: true,
 
@@ -705,43 +712,45 @@ businessDetails: {
       // MULTI DAY TRIP DETAILS
       // ================================================
 
-      tripDetails: {
-        select: {
-          totalDays: true,
+     // ================================================
+// COMPLETE MULTI DAY TRIP DETAILS
+// ================================================
 
-          journeyThere: true,
-          journeyBack: true,
+tripDetails: {
+  include: {
+    // COMPLETE DAY-WISE ITINERARY
 
-          pickupCity: true,
-          pickupPoint: true,
-          exactPickupSpot: true,
+    days: {
+      orderBy: {
+        dayNumber: "asc",
+      },
 
-          destinationPlace: true,
-          destinationArea: true,
-
-          stays: {
-            select: {
-              amenities: true,
-            },
-          },
-
-          days: {
-            orderBy: {
-              dayNumber: "asc",
-            },
-
-            select: {
-              dayNumber: true,
-
-              stay: {
-                select: {
-                  amenities: true,
-                },
-              },
-            },
+      include: {
+        stops: {
+          orderBy: {
+            sortOrder: "asc",
           },
         },
+
+        games: true,
+
+        stay: true,
       },
+    },
+
+    // COMPLETE STAY DETAILS
+
+    stays: true,
+
+    // PLACES TO VISIT
+
+    places: true,
+
+    // ROOM OPTIONS
+
+    roomOptions: true,
+  },
+},
 
       // ================================================
       // EVENT FAQS

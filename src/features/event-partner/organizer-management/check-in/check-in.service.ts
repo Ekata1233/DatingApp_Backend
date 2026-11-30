@@ -188,62 +188,81 @@ export const verifyCheckInService = async (
   // 5. FIND TICKET
   // ==========================================
 
-  const ticket = await prisma.eventBookingTicket.findFirst({
-    where: {
-      ...ticketWhere,
+ const ticket = await prisma.eventBookingTicket.findFirst({
+  where: {
+    ...ticketWhere,
 
-      booking: {
-        eventId,
-        eventDateId,
+    booking: {
+      eventId,
+      eventDateId,
 
-        event: {
-          businessDetailsId: businessId,
-          isDeleted: false,
-          deletedAt: null,
+      event: {
+        businessDetailsId: businessId,
+        isDeleted: false,
+        deletedAt: null,
+      },
+    },
+  },
+
+  select: {
+    id: true,
+    ticketId: true,
+    ticketType: true,
+    status: true,
+    guestCount: true,
+
+    // Ticket pricing
+    basePrice: true,
+    discountAmount: true,
+    ticketAmount: true,
+    platformFee: true,
+    gstAmount: true,
+    totalAmount: true,
+    refundedAmount: true,
+
+    // Ticket lifecycle
+    issuedAt: true,
+    checkedInAt: true,
+    checkedOutAt: true,
+    cancelledAt: true,
+
+    // Booking details
+    booking: {
+      select: {
+        id: true,
+        userId: true,
+        bookingNumber: true,
+        eventId: true,
+        eventDateId: true,
+        ticketCount: true,
+
+        ticketAmount: true,
+        discountAmount: true,
+        platformFee: true,
+        gstAmount: true,
+        totalAmount: true,
+        paidAmount: true,
+
+        status: true,
+        paymentStatus: true,
+        refundStatus: true,
+        bookingSource: true,
+        confirmedAt: true,
+        createdAt: true,
+
+        // Fetch user directly from EventBooking
+        user: {
+          select: {
+            id: true,
+            full_name: true,
+            gender: true,
+            birth_date: true,
+          },
         },
       },
     },
-
-    select: {
-      id: true,
-      ticketId: true,
-      ticketType: true,
-      status: true,
-      guestCount: true,
-      issuedAt: true,
-      checkedInAt: true,
-      checkedOutAt: true,
-
-      booking: {
-        select: {
-          id: true,
-          bookingNumber: true,
-          eventId: true,
-          eventDateId: true,
-          status: true,
-          paymentStatus: true,
-          refundStatus: true,
-        },
-      },
-
-      guests: {
-        select: {
-          id: true,
-          userId: true,
-          fullName: true,
-          gender: true,
-          isPrimaryGuest: true,
-          checkedInAt: true,
-          checkedOutAt: true,
-          isNoShow: true,
-        },
-
-        orderBy: {
-          isPrimaryGuest: "desc",
-        },
-      },
-    },
-  });
+  },
+});
 
   if (!ticket) {
     throw new CheckInError(
@@ -328,17 +347,7 @@ export const verifyCheckInService = async (
     );
   }
 
-  if (
-    ticket.status === "CHECKED_IN" ||
-    ticket.status === "CHECKED_OUT" ||
-    ticket.status === "ATTENDED"
-  ) {
-    throw new CheckInError(
-      409,
-      "This ticket has already been used",
-      "ALREADY_CHECKED_IN"
-    );
-  }
+ 
 
   if (ticket.status !== "CONFIRMED") {
     throw new CheckInError(
@@ -352,102 +361,228 @@ export const verifyCheckInService = async (
   // 10. VALIDATE GUEST DETAILS
   // ==========================================
 
-  if (
-    ticket.guests.length === 0 ||
-    ticket.guests.length !== ticket.guestCount
-  ) {
-    throw new CheckInError(
-      400,
-      "Guest details are missing or incomplete",
-      "INVALID_GUEST_DETAILS"
-    );
-  }
+ // ==========================================
+// 10. VALIDATE TICKET GUEST COUNT
+// ==========================================
+
+if (ticket.guestCount <= 0) {
+  throw new CheckInError(
+    400,
+    "Invalid ticket guest count",
+    "INVALID_GUEST_COUNT"
+  );
+}
+
+if (ticket.checkedInAt !== null) {
+  throw new CheckInError(
+    409,
+    "This ticket has already been checked in",
+    "ALREADY_CHECKED_IN"
+  );
+}
+
+if (ticket.checkedOutAt !== null) {
+  throw new CheckInError(
+    409,
+    "This ticket has already been checked out",
+    "ALREADY_CHECKED_OUT"
+  );
+}
 
   // ==========================================
   // 11. CALCULATE GUEST ATTENDANCE
   // ==========================================
 
-  const totalGuests = ticket.guests.length;
+ // ==========================================
+// 11. CALCULATE TICKET ATTENDANCE
+// ==========================================
 
-  const checkedInGuests = ticket.guests.filter(
-    (guest) => guest.checkedInAt !== null
-  ).length;
+const totalGuests = ticket.guestCount;
 
-  const pendingGuests = ticket.guests.filter(
-    (guest) =>
-      guest.checkedInAt === null &&
-      guest.checkedOutAt === null &&
-      !guest.isNoShow
-  ).length;
+const checkedInGuests =
+  ticket.checkedInAt !== null
+    ? ticket.guestCount
+    : 0;
 
-  if (pendingGuests === 0) {
-    throw new CheckInError(
-      409,
-      "No guests are eligible for check-in",
-      "NO_PENDING_GUESTS"
-    );
+const pendingGuests =
+  totalGuests - checkedInGuests;
+
+// ==========================================
+// CALCULATE BOOKING USER AGE
+// ==========================================
+
+const user = ticket.booking.user;
+
+let age: number | null = null;
+
+if (user.birth_date) {
+  const birthDate = new Date(user.birth_date);
+
+  if (
+    !Number.isNaN(birthDate.getTime()) &&
+    birthDate <= now
+  ) {
+    age =
+      now.getFullYear() -
+      birthDate.getFullYear();
+
+    const monthDifference =
+      now.getMonth() -
+      birthDate.getMonth();
+
+    if (
+      monthDifference < 0 ||
+      (
+        monthDifference === 0 &&
+        now.getDate() < birthDate.getDate()
+      )
+    ) {
+      age--;
+    }
   }
+}
 
   // ==========================================
   // 12. RETURN VERIFIED TICKET
   // ==========================================
 
-  return {
-    isValid: true,
-    canCheckIn: true,
-    verificationMethod: method,
+ return {
+  isValid: true,
 
-    event: {
-      id: event.id,
-      title: event.title,
-      eventDateId: eventDate.id,
-      startDateTime: eventDate.startDateTime,
-      endDateTime: eventDate.endDateTime,
-      gateOpensAt: eventDate.gateOpensAt,
-      timezone: eventDate.timezone,
-    },
+  canCheckIn: true,
 
-    booking: {
-      id: ticket.booking.id,
-      bookingNumber: ticket.booking.bookingNumber,
-      status: ticket.booking.status,
-      paymentStatus: ticket.booking.paymentStatus,
-    },
+  verificationMethod: method,
 
-    ticket: {
-      id: ticket.id,
-      ticketId: ticket.ticketId,
-      ticketType: ticket.ticketType,
-      status: ticket.status,
-      guestCount: ticket.guestCount,
-      issuedAt: ticket.issuedAt,
-      checkedInAt: ticket.checkedInAt,
-    },
+  // ==========================================
+  // EVENT DETAILS
+  // ==========================================
 
-    attendance: {
-      totalGuests,
-      checkedInGuests,
-      pendingGuests,
-    },
+  event: {
+    id: event.id,
+    title: event.title,
+    eventDateId: eventDate.id,
+    startDateTime: eventDate.startDateTime,
+    endDateTime: eventDate.endDateTime,
+    gateOpensAt: eventDate.gateOpensAt,
+    timezone: eventDate.timezone,
+  },
 
-    guests: ticket.guests.map((guest) => ({
-      guestId: guest.id,
-      userId: guest.userId,
-      fullName: guest.fullName,
-      gender: guest.gender,
-      isPrimaryGuest: guest.isPrimaryGuest,
+  // ==========================================
+  // BOOKING USER DETAILS
+  // ==========================================
 
-      isCheckedIn: guest.checkedInAt !== null,
+  user: {
+    id: user.id,
+    fullName: user.full_name,
+    gender: user.gender,
+    age,
+  },
 
-      checkedInAt: guest.checkedInAt,
-      checkedOutAt: guest.checkedOutAt,
+  // ==========================================
+  // BOOKING DETAILS
+  // ==========================================
 
-      canCheckIn:
-        guest.checkedInAt === null &&
-        guest.checkedOutAt === null &&
-        !guest.isNoShow,
-    })),
-  };
+  booking: {
+    id: ticket.booking.id,
+
+    userId: ticket.booking.userId,
+
+    bookingNumber:
+      ticket.booking.bookingNumber,
+
+    ticketCount:
+      ticket.booking.ticketCount,
+
+    status: ticket.booking.status,
+
+    paymentStatus:
+      ticket.booking.paymentStatus,
+
+    refundStatus:
+      ticket.booking.refundStatus,
+
+    bookingSource:
+      ticket.booking.bookingSource,
+
+    totalAmount:
+      Number(ticket.booking.totalAmount),
+
+    paidAmount:
+      Number(ticket.booking.paidAmount),
+
+    confirmedAt:
+      ticket.booking.confirmedAt,
+
+    createdAt:
+      ticket.booking.createdAt,
+  },
+
+  // ==========================================
+  // TICKET DETAILS
+  // ==========================================
+
+  ticket: {
+    id: ticket.id,
+
+    ticketId: ticket.ticketId,
+
+    ticketType: ticket.ticketType,
+
+    status: ticket.status,
+
+    guestCount: ticket.guestCount,
+
+    basePrice:
+      ticket.basePrice !== null
+        ? Number(ticket.basePrice)
+        : null,
+
+    discountAmount:
+      Number(ticket.discountAmount),
+
+    ticketAmount:
+      Number(ticket.ticketAmount),
+
+    platformFee:
+      Number(ticket.platformFee),
+
+    gstAmount:
+      Number(ticket.gstAmount),
+
+    totalAmount:
+      ticket.totalAmount !== null
+        ? Number(ticket.totalAmount)
+        : null,
+
+    refundedAmount:
+      Number(ticket.refundedAmount),
+
+    currency: "INR",
+
+    issuedAt: ticket.issuedAt,
+
+    checkedInAt: ticket.checkedInAt,
+
+    checkedOutAt: ticket.checkedOutAt,
+
+    cancelledAt: ticket.cancelledAt,
+  },
+
+  // ==========================================
+  // ATTENDANCE
+  // ==========================================
+
+  attendance: {
+    totalGuests,
+
+    checkedInGuests,
+
+    pendingGuests,
+
+    isCheckedIn:
+      ticket.checkedInAt !== null,
+  },
+};
 };
 
 
@@ -1050,23 +1185,27 @@ export const confirmCheckInService = async (
     method,
   } = params;
 
-  const guestIds = [
-    ...new Set(params.guestIds),
-  ];
+  // ==========================================
+  // 1. PREPARE TICKET SEARCH CONDITION
+  // ==========================================
 
-  if (guestIds.length === 0) {
+  const normalizedTicketId = ticketId.trim();
+
+  if (!normalizedTicketId) {
     throw new CheckInError(
       400,
-      "At least one guest is required",
-      "GUEST_REQUIRED"
+      "Ticket ID is required",
+      "TICKET_ID_REQUIRED"
     );
   }
 
-  // ==========================================
-  // PREPARE QR VERIFICATION
-  // ==========================================
+  let ticketWhere: Prisma.EventBookingTicketWhereInput = {
+    ticketId: normalizedTicketId,
+  };
 
-  let qrTokenHash: string | undefined;
+  // ==========================================
+  // 2. PREPARE QR VERIFICATION
+  // ==========================================
 
   if (method === "QR") {
     const scannedValue = params.qrToken.trim();
@@ -1087,14 +1226,19 @@ export const confirmCheckInService = async (
       );
     }
 
-    qrTokenHash = crypto
+    const qrTokenHash = crypto
       .createHash("sha256")
       .update(qrToken)
       .digest("hex");
+
+    ticketWhere = {
+      ticketId: normalizedTicketId,
+      qrTokenHash,
+    };
   }
 
   // ==========================================
-  // DATABASE TRANSACTION
+  // 3. DATABASE TRANSACTION
   // ==========================================
 
   try {
@@ -1106,17 +1250,15 @@ export const confirmCheckInService = async (
         // STEP 1 - VALIDATE EVENT OWNERSHIP
         // ==========================================
 
-        const {
-          event,
-          eventDate,
-        } = await validateCheckInEvent(
-          {
-            businessId,
-            eventId,
-            eventDateId,
-          },
-          tx
-        );
+        const { event, eventDate } =
+          await validateCheckInEvent(
+            {
+              businessId,
+              eventId,
+              eventDateId,
+            },
+            tx
+          );
 
         // ==========================================
         // STEP 2 - VALIDATE CHECK-IN TIMING
@@ -1145,13 +1287,7 @@ export const confirmCheckInService = async (
         const ticket =
           await tx.eventBookingTicket.findFirst({
             where: {
-              ticketId,
-
-              ...(method === "QR"
-                ? {
-                    qrTokenHash,
-                  }
-                : {}),
+              ...ticketWhere,
 
               booking: {
                 eventId,
@@ -1171,25 +1307,50 @@ export const confirmCheckInService = async (
               ticketType: true,
               status: true,
               guestCount: true,
+
+              // Pricing
+              basePrice: true,
+              discountAmount: true,
+              ticketAmount: true,
+              platformFee: true,
+              gstAmount: true,
+              totalAmount: true,
+              refundedAmount: true,
+
+              // Lifecycle
+              issuedAt: true,
               checkedInAt: true,
               checkedOutAt: true,
+              cancelledAt: true,
 
+              // Booking details
               booking: {
                 select: {
                   id: true,
+                  userId: true,
+                  bookingNumber: true,
+                  ticketCount: true,
+
                   status: true,
                   paymentStatus: true,
                   refundStatus: true,
-                },
-              },
+                  bookingSource: true,
 
-              guests: {
-                select: {
-                  id: true,
-                  fullName: true,
-                  checkedInAt: true,
-                  checkedOutAt: true,
-                  isNoShow: true,
+                  totalAmount: true,
+                  paidAmount: true,
+
+                  confirmedAt: true,
+                  createdAt: true,
+
+                  // Booking user details
+                  user: {
+                    select: {
+                      id: true,
+                      full_name: true,
+                      gender: true,
+                      birth_date: true,
+                    },
+                  },
                 },
               },
             },
@@ -1207,11 +1368,15 @@ export const confirmCheckInService = async (
         // STEP 4 - VALIDATE BOOKING STATUS
         // ==========================================
 
+        const validBookingStatuses = [
+          "CONFIRMED",
+          "PARTIALLY_CANCELLED",
+        ];
+
         if (
-          ![
-            "CONFIRMED",
-            "PARTIALLY_CANCELLED",
-          ].includes(ticket.booking.status)
+          !validBookingStatuses.includes(
+            ticket.booking.status
+          )
         ) {
           throw new CheckInError(
             400,
@@ -1221,7 +1386,7 @@ export const confirmCheckInService = async (
         }
 
         // ==========================================
-        // STEP 5 - VALIDATE PAYMENT
+        // STEP 5 - VALIDATE PAYMENT STATUS
         // ==========================================
 
         if (
@@ -1238,12 +1403,14 @@ export const confirmCheckInService = async (
         // STEP 6 - VALIDATE REFUND STATUS
         // ==========================================
 
+        const blockedRefundStatuses = [
+          "REQUESTED",
+          "PROCESSING",
+          "REFUNDED",
+        ];
+
         if (
-          [
-            "REQUESTED",
-            "PROCESSING",
-            "REFUNDED",
-          ].includes(
+          blockedRefundStatuses.includes(
             ticket.booking.refundStatus
           )
         ) {
@@ -1259,11 +1426,30 @@ export const confirmCheckInService = async (
         // ==========================================
 
         if (
-          [
-            "CHECKED_IN",
-            "CHECKED_OUT",
-            "ATTENDED",
-          ].includes(ticket.status)
+          ticket.status === "CANCELLED" ||
+          ticket.cancelledAt !== null
+        ) {
+          throw new CheckInError(
+            400,
+            "This ticket has been cancelled",
+            "TICKET_CANCELLED"
+          );
+        }
+
+        if (ticket.status === "EXPIRED") {
+          throw new CheckInError(
+            400,
+            "This ticket has expired",
+            "TICKET_EXPIRED"
+          );
+        }
+
+        if (
+          ticket.status === "CHECKED_IN" ||
+          ticket.status === "CHECKED_OUT" ||
+          ticket.status === "ATTENDED" ||
+          ticket.checkedInAt !== null ||
+          ticket.checkedOutAt !== null
         ) {
           throw new CheckInError(
             409,
@@ -1280,262 +1466,452 @@ export const confirmCheckInService = async (
           );
         }
 
+        // ==========================================
+        // STEP 8 - VALIDATE GUEST COUNT
+        // ==========================================
+
         if (
-          ticket.guests.length === 0 ||
-          ticket.guests.length !== ticket.guestCount
+          !Number.isInteger(ticket.guestCount) ||
+          ticket.guestCount <= 0
         ) {
           throw new CheckInError(
             400,
-            "Guest details are missing or incomplete",
-            "INVALID_GUEST_DETAILS"
+            "Invalid ticket guest count",
+            "INVALID_GUEST_COUNT"
           );
         }
 
         // ==========================================
-        // STEP 8 - VALIDATE SELECTED GUESTS
-        // ==========================================
-
-        const selectedGuests =
-          ticket.guests.filter((guest) =>
-            guestIds.includes(guest.id)
-          );
-
-        if (
-          selectedGuests.length !== guestIds.length
-        ) {
-          throw new CheckInError(
-            400,
-            "One or more guests do not belong to this ticket",
-            "INVALID_GUEST_SELECTION"
-          );
-        }
-
-        const alreadyCheckedIn =
-          selectedGuests.filter(
-            (guest) => guest.checkedInAt !== null
-          );
-
-        if (alreadyCheckedIn.length > 0) {
-          throw new CheckInError(
-            409,
-            `${alreadyCheckedIn
-              .map((guest) => guest.fullName)
-              .join(", ")} already checked in`,
-            "GUEST_ALREADY_CHECKED_IN"
-          );
-        }
-
-        const invalidGuests =
-          selectedGuests.filter(
-            (guest) =>
-              guest.isNoShow ||
-              guest.checkedOutAt !== null
-          );
-
-        if (invalidGuests.length > 0) {
-          throw new CheckInError(
-            400,
-            "One or more guests are not eligible for check-in",
-            "INVALID_GUEST_STATUS"
-          );
-        }
-
-        // ==========================================
-        // STEP 9 - UPDATE GUEST ATTENDANCE
-        // ==========================================
-
-        const updatedGuests =
-          await tx.eventBookingGuest.updateMany({
-            where: {
-              id: {
-                in: guestIds,
-              },
-
-              bookingTicketId: ticket.id,
-
-              checkedInAt: null,
-              checkedOutAt: null,
-              isNoShow: false,
-            },
-
-            data: {
-              checkedInAt: now,
-            },
-          });
-
-        // Prevent duplicate concurrent check-ins
-
-        if (
-          updatedGuests.count !== guestIds.length
-        ) {
-          throw new CheckInError(
-            409,
-            "Guest attendance has changed. Please scan again",
-            "CHECK_IN_CONFLICT"
-          );
-        }
-
-        // ==========================================
-        // STEP 10 - CALCULATE TICKET ATTENDANCE
-        // ==========================================
-
-        const checkedInGuests =
-          await tx.eventBookingGuest.count({
-            where: {
-              bookingTicketId: ticket.id,
-
-              checkedInAt: {
-                not: null,
-              },
-            },
-          });
-
-        const allGuestsCheckedIn =
-          checkedInGuests === ticket.guestCount;
-
-        // ==========================================
-        // STEP 11 - UPDATE TICKET STATUS
+        // STEP 9 - UPDATE TICKET CHECK-IN
         // ==========================================
 
         const updatedTicket =
           await tx.eventBookingTicket.updateMany({
             where: {
               id: ticket.id,
+
               status: "CONFIRMED",
+
+              checkedInAt: null,
+
+              checkedOutAt: null,
+
+              cancelledAt: null,
             },
 
             data: {
-              checkedInAt:
-                ticket.checkedInAt ?? now,
+              status: "CHECKED_IN",
 
-              status: allGuestsCheckedIn
-                ? "CHECKED_IN"
-                : "CONFIRMED",
+              checkedInAt: now,
             },
           });
+
+        // Prevent duplicate concurrent check-ins
 
         if (updatedTicket.count !== 1) {
           throw new CheckInError(
             409,
             "Ticket status has changed. Please scan again",
-            "TICKET_STATUS_CONFLICT"
+            "CHECK_IN_CONFLICT"
           );
         }
 
         // ==========================================
-        // STEP 12 - CREATE CHECK-IN HISTORY
+        // STEP 10 - CREATE CHECK-IN HISTORY
         // ==========================================
 
         await tx.eventBookingHistory.create({
           data: {
             bookingId: ticket.booking.id,
 
-            action: "GUEST_CHECKED_IN",
+            action: "TICKET_CHECKED_IN",
 
             previousStatus: ticket.booking.status,
+
             newStatus: ticket.booking.status,
 
             actorType: "ORGANIZER",
+
             actorId: partnerId,
 
             description:
-              `${updatedGuests.count} guest(s) checked in successfully`,
+              `${ticket.guestCount} guest(s) checked in successfully`,
 
             previousData: {
               ticketStatus: ticket.status,
-              guestIds,
+
+              checkedInAt: null,
             },
 
             newData: {
-              ticketStatus: allGuestsCheckedIn
-                ? "CHECKED_IN"
-                : "CONFIRMED",
+              ticketStatus: "CHECKED_IN",
 
               checkedInAt: now.toISOString(),
             },
 
             metadata: {
               eventId,
+
               eventDateId,
 
               ticketId: ticket.ticketId,
+
               bookingTicketId: ticket.id,
 
               method,
-              guestIds,
 
               checkedInGuestCount:
-                updatedGuests.count,
+                ticket.guestCount,
 
-              allGuestsCheckedIn,
+              allGuestsCheckedIn: true,
             },
           },
         });
 
         // ==========================================
-        // STEP 13 - GET UPDATED EVENT SUMMARY
+        // STEP 11 - CALCULATE EVENT ATTENDANCE
         // ==========================================
 
-        const summary = await getCheckInCounts(
-          {
-            businessId,
-            eventId,
-            eventDateId,
-          },
-          tx
-        );
+        const baseWhere:
+          Prisma.EventBookingTicketWhereInput = {
+            status: {
+              in: [
+                "CONFIRMED",
+                "CHECKED_IN",
+                "CHECKED_OUT",
+                "ATTENDED",
+                "NO_SHOW",
+              ],
+            },
+
+            cancelledAt: null,
+
+            booking: {
+              eventId,
+
+              eventDateId,
+
+              status: {
+                in: [
+                  "CONFIRMED",
+                  "PARTIALLY_CANCELLED",
+                  "ATTENDED",
+                  "COMPLETED",
+                ],
+              },
+
+              paymentStatus: "PAID",
+
+              refundStatus: {
+                notIn: [
+                  "REQUESTED",
+                  "PROCESSING",
+                  "REFUNDED",
+                ],
+              },
+
+              event: {
+                businessDetailsId: businessId,
+
+                isDeleted: false,
+
+                deletedAt: null,
+              },
+            },
+          };
+
+        const [
+          totalResult,
+          checkedInResult,
+          pendingResult,
+          noShowResult,
+        ] = await Promise.all([
+          // Total guests
+
+          tx.eventBookingTicket.aggregate({
+            where: baseWhere,
+
+            _sum: {
+              guestCount: true,
+            },
+          }),
+
+          // Checked-in guests
+
+          tx.eventBookingTicket.aggregate({
+            where: {
+              AND: [
+                baseWhere,
+                {
+                  checkedInAt: {
+                    not: null,
+                  },
+                },
+              ],
+            },
+
+            _sum: {
+              guestCount: true,
+            },
+          }),
+
+          // Guests still to arrive
+
+          tx.eventBookingTicket.aggregate({
+            where: {
+              AND: [
+                baseWhere,
+                {
+                  status: "CONFIRMED",
+
+                  checkedInAt: null,
+
+                  checkedOutAt: null,
+                },
+              ],
+            },
+
+            _sum: {
+              guestCount: true,
+            },
+          }),
+
+          // No-show guests
+
+          tx.eventBookingTicket.aggregate({
+            where: {
+              AND: [
+                baseWhere,
+                {
+                  status: "NO_SHOW",
+
+                  checkedInAt: null,
+                },
+              ],
+            },
+
+            _sum: {
+              guestCount: true,
+            },
+          }),
+        ]);
+
+        const totalGuests =
+          totalResult._sum.guestCount ?? 0;
+
+        const checkedIn =
+          checkedInResult._sum.guestCount ?? 0;
+
+        const stillToArrive =
+          pendingResult._sum.guestCount ?? 0;
+
+        const noShow =
+          noShowResult._sum.guestCount ?? 0;
+
+        const checkInPercentage =
+          totalGuests > 0
+            ? Math.round(
+                (checkedIn / totalGuests) * 100
+              )
+            : 0;
 
         // ==========================================
-        // STEP 14 - RETURN RESPONSE
+        // STEP 12 - CALCULATE BOOKING USER AGE
+        // ==========================================
+
+        const user = ticket.booking.user;
+
+        let age: number | null = null;
+
+        if (user.birth_date) {
+          const birthDate = new Date(
+            user.birth_date
+          );
+
+          if (
+            !Number.isNaN(birthDate.getTime()) &&
+            birthDate <= now
+          ) {
+            age =
+              now.getFullYear() -
+              birthDate.getFullYear();
+
+            const monthDifference =
+              now.getMonth() -
+              birthDate.getMonth();
+
+            if (
+              monthDifference < 0 ||
+              (
+                monthDifference === 0 &&
+                now.getDate() <
+                  birthDate.getDate()
+              )
+            ) {
+              age--;
+            }
+          }
+        }
+
+        // ==========================================
+        // STEP 13 - RETURN SUCCESS RESPONSE
         // ==========================================
 
         return {
-          eventId,
-          eventDateId,
-          eventTitle: event.title,
+          isCheckedIn: true,
+
+          canCheckIn: false,
 
           method,
 
+          // Event details
+
+          event: {
+            id: event.id,
+
+            title: event.title,
+
+            eventDateId: eventDate.id,
+
+            startDateTime:
+              eventDate.startDateTime,
+
+            endDateTime:
+              eventDate.endDateTime,
+
+            gateOpensAt:
+              eventDate.gateOpensAt,
+
+            timezone: eventDate.timezone,
+          },
+
+          // Booking user details
+
+          user: {
+            id: user.id,
+
+            fullName: user.full_name,
+
+            gender: user.gender,
+
+            age,
+          },
+
+          // Booking details
+
+          booking: {
+            id: ticket.booking.id,
+
+            userId: ticket.booking.userId,
+
+            bookingNumber:
+              ticket.booking.bookingNumber,
+
+            ticketCount:
+              ticket.booking.ticketCount,
+
+            status: ticket.booking.status,
+
+            paymentStatus:
+              ticket.booking.paymentStatus,
+
+            refundStatus:
+              ticket.booking.refundStatus,
+
+            bookingSource:
+              ticket.booking.bookingSource,
+
+            totalAmount:
+              Number(ticket.booking.totalAmount),
+
+            paidAmount:
+              Number(ticket.booking.paidAmount),
+
+            confirmedAt:
+              ticket.booking.confirmedAt,
+
+            createdAt:
+              ticket.booking.createdAt,
+          },
+
+          // Ticket details
+
           ticket: {
             id: ticket.id,
+
             ticketId: ticket.ticketId,
+
             ticketType: ticket.ticketType,
 
-            status: allGuestsCheckedIn
-              ? "CHECKED_IN"
-              : "CONFIRMED",
+            status: "CHECKED_IN",
 
             guestCount: ticket.guestCount,
 
-            allGuestsCheckedIn,
+            basePrice:
+              ticket.basePrice !== null
+                ? Number(ticket.basePrice)
+                : null,
 
-            checkedInAt:
-              ticket.checkedInAt ?? now,
+            discountAmount:
+              Number(ticket.discountAmount),
+
+            ticketAmount:
+              Number(ticket.ticketAmount),
+
+            platformFee:
+              Number(ticket.platformFee),
+
+            gstAmount:
+              Number(ticket.gstAmount),
+
+            totalAmount:
+              ticket.totalAmount !== null
+                ? Number(ticket.totalAmount)
+                : null,
+
+            refundedAmount:
+              Number(ticket.refundedAmount),
+
+            currency: "INR",
+
+            issuedAt: ticket.issuedAt,
+
+            checkedInAt: now,
+
+            checkedOutAt: null,
+
+            cancelledAt: ticket.cancelledAt,
+
+            allGuestsCheckedIn: true,
           },
 
-          checkedInGuests: selectedGuests.map(
-            (guest) => ({
-              guestId: guest.id,
-              fullName: guest.fullName,
-              isCheckedIn: true,
-              checkedInAt: now,
-            })
-          ),
+          // Current ticket attendance
 
           attendance: {
             totalGuests: ticket.guestCount,
-            checkedInGuests,
 
-            remainingGuests:
-              ticket.guestCount -
-              checkedInGuests,
+            checkedInGuests: ticket.guestCount,
+
+            pendingGuests: 0,
+
+            isCheckedIn: true,
           },
 
+          // Overall event attendance
+
           summary: {
-            ...summary,
+            totalGuests,
+
+            checkedIn,
+
+            stillToArrive,
+
+            noShow,
+
+            checkInPercentage,
 
             checkedInLabel:
-              `${summary.checkedIn} / ${summary.totalGuests}`,
+              `${checkedIn} / ${totalGuests}`,
           },
         };
       },
@@ -1545,11 +1921,12 @@ export const confirmCheckInService = async (
           Prisma.TransactionIsolationLevel.Serializable,
 
         maxWait: 5000,
+
         timeout: 15000,
       }
     );
   } catch (error) {
-    // Concurrent transaction conflict
+    // Handle concurrent transaction conflict
 
     if (
       error instanceof

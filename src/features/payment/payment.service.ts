@@ -963,6 +963,19 @@ const roundAmount = (
 // ============================================
 // CREATE EVENT BOOKING FOR PAYMENT
 // ============================================
+type EventBookingGuestInput = {
+  fullName: string;
+  email?: string;
+  phoneNumber?: string;
+  age?: number;
+  gender?: string;
+};
+
+type EventBookingTicketGuestInput = {
+  ticketType: "MEN" | "WOMEN" | "OTHER" | "COUPLE";
+  guests: EventBookingGuestInput[];
+};
+
 type CreateEventBookingPaymentInput = {
   purpose: typeof PaymentPurpose.EVENT_BOOKING;
   currency: string;
@@ -970,6 +983,9 @@ type CreateEventBookingPaymentInput = {
   eventDateId: string;
   tickets: TicketInput[];
   couponCode?: string;
+
+  // NEW
+  ticketGuests?: EventBookingTicketGuestInput[];
 };
 
 export const createEventBookingForPayment = async (
@@ -1012,16 +1028,21 @@ export const createEventBookingForPayment = async (
           // STEP 3 - VALIDATE USER
           // ==========================================
 
-          const user = await tx.user.findUnique({
-            where: {
-              id: userId,
-            },
+         const user = await tx.user.findUnique({
+  where: {
+    id: userId,
+  },
 
-            select: {
-              id: true,
-              account_status: true,
-            },
-          });
+  select: {
+    id: true,
+    full_name: true,
+    email: true,
+    phone_number: true,
+    gender: true,
+    birth_date: true,
+    account_status: true,
+  },
+});
 
           if (!user) {
             throw new Error("User not found");
@@ -1123,7 +1144,167 @@ const individualTickets = checkout.ticketBreakdown.flatMap(
 if (individualTickets.length !== ticketCount) {
   throw new Error("Invalid generated ticket count");
 }
+// ==========================================
+// PREPARE GUEST DETAILS
+// ==========================================
 
+const guestGroups = data.ticketGuests;
+
+const ticketGuestRecords:
+  Prisma.EventBookingGuestCreateWithoutBookingTicketInput[][] = [];
+
+if (guestGroups !== undefined) {
+  // Validate guest groups against ticket count
+
+  if (
+    !Array.isArray(guestGroups) ||
+    guestGroups.length !== individualTickets.length
+  ) {
+    throw new Error(
+      "Guest details are required for every ticket"
+    );
+  }
+
+  const remainingGroups = [...guestGroups];
+
+  for (const ticket of individualTickets) {
+    const groupIndex = remainingGroups.findIndex(
+      (group) => group.ticketType === ticket.ticketType
+    );
+
+    if (groupIndex === -1) {
+      throw new Error(
+        `Guest details missing for ${ticket.ticketType} ticket`
+      );
+    }
+
+    const group = remainingGroups.splice(groupIndex, 1)[0];
+
+    const requiredGuestCount =
+      ticket.ticketType === "COUPLE" ? 2 : 1;
+
+    if (
+      !Array.isArray(group.guests) ||
+      group.guests.length !== requiredGuestCount
+    ) {
+      throw new Error(
+        `${ticket.ticketType} ticket requires ${requiredGuestCount} guest(s)`
+      );
+    }
+
+    const guests = group.guests.map((guest, guestIndex) => {
+      const fullName = guest.fullName?.trim();
+
+      if (!fullName || fullName.length > 150) {
+        throw new Error("Valid guest full name is required");
+      }
+
+      if (
+        guest.age !== undefined &&
+        (
+          !Number.isInteger(guest.age) ||
+          guest.age < 18 ||
+          guest.age > 120
+        )
+      ) {
+        throw new Error("Invalid guest age");
+      }
+
+      return {
+        fullName,
+
+        email: guest.email?.trim() || null,
+
+        phoneNumber: guest.phoneNumber?.trim() || null,
+
+        age: guest.age ?? null,
+
+        gender: guest.gender?.trim() || null,
+
+        isPrimaryGuest: guestIndex === 0,
+
+        isNoShow: false,
+      };
+    });
+
+    ticketGuestRecords.push(guests);
+  }
+} else {
+  // ==========================================
+  // SINGLE TICKET - USE BOOKING USER DETAILS
+  // ==========================================
+
+  if (
+    individualTickets.length !== 1 ||
+    individualTickets[0].ticketType === "COUPLE"
+  ) {
+    throw new Error(
+      "Guest details are required for multiple or couple tickets"
+    );
+  }
+
+  const fullName = user.full_name?.trim();
+
+  if (!fullName) {
+    throw new Error("Please complete your profile name");
+  }
+
+  let age: number | null = null;
+
+  if (user.birth_date) {
+    const today = new Date();
+    const birthDate = new Date(user.birth_date);
+
+    if (
+      !Number.isNaN(birthDate.getTime()) &&
+      birthDate <= today
+    ) {
+      age =
+        today.getFullYear() -
+        birthDate.getFullYear();
+
+      const monthDifference =
+        today.getMonth() -
+        birthDate.getMonth();
+
+      if (
+        monthDifference < 0 ||
+        (
+          monthDifference === 0 &&
+          today.getDate() < birthDate.getDate()
+        )
+      ) {
+        age--;
+      }
+    }
+  }
+
+  ticketGuestRecords.push([
+    {
+      user: {
+        connect: {
+          id: user.id,
+        },
+      },
+
+      fullName,
+
+      email: user.email ?? null,
+
+      phoneNumber: user.phone_number ?? null,
+
+      age,
+
+      gender: user.gender
+        ? String(user.gender)
+        : null,
+
+      isPrimaryGuest: true,
+
+      isNoShow: false,
+    },
+  ]);
+}
 // Allocate amounts without losing paise
 const allocateAmount = (
   amount: Prisma.Decimal,
@@ -1215,44 +1396,84 @@ for (let index = 0; index < individualTickets.length; index++) {
   if (discountAmount.lt(0) || ticketTotalAmount.lt(0)) {
     throw new Error("Invalid individual ticket pricing");
   }
+ticketRecords.push({
+  ticketId: `TKT_${randomUUID().replace(/-/g, "")}`,
 
-  ticketRecords.push({
-    ticketId: `TKT_${randomUUID().replace(/-/g, "")}`,
+  ticketType: ticket.ticketType,
 
-    ticketType: ticket.ticketType,
+  // ==========================================
+  // PRICING
+  // ==========================================
 
-    // Pricing
-    basePrice,
-    discountAmount,
-    ticketAmount,
-    platformFee,
-    gstAmount,
-    totalAmount: ticketTotalAmount,
+  basePrice,
 
-    // Guest count
-    guestCount: ticket.ticketType === "COUPLE" ? 2 : 1,
+  discountAmount,
 
-    // Status
-    status: "PENDING",
+  ticketAmount,
 
-    // QR generated after payment
-    qrCodeUrl: null,
-    qrTokenHash: null,
+  platformFee,
 
-    // Lifecycle
-    issuedAt: null,
-    cancelledAt: null,
-    checkedInAt: null,
-    checkedOutAt: null,
+  gstAmount,
 
-    // Cancellation
-    cancellationReason: null,
-    cancelledById: null,
-    cancelledByType: null,
+  totalAmount: ticketTotalAmount,
 
-    // Refund
-    refundedAmount: new Prisma.Decimal(0),
-  });
+  // ==========================================
+  // GUEST COUNT
+  // ==========================================
+
+  guestCount:
+    ticket.ticketType === "COUPLE" ? 2 : 1,
+
+  // ==========================================
+  // NEW - CREATE GUEST RECORDS
+  // ==========================================
+
+  guests: {
+    create: ticketGuestRecords[index],
+  },
+
+  // ==========================================
+  // STATUS
+  // ==========================================
+
+  status: "PENDING",
+
+  // ==========================================
+  // QR GENERATED AFTER PAYMENT
+  // ==========================================
+
+  qrCodeUrl: null,
+
+  qrTokenHash: null,
+
+  // ==========================================
+  // LIFECYCLE
+  // ==========================================
+
+  issuedAt: null,
+
+  cancelledAt: null,
+
+  checkedInAt: null,
+
+  checkedOutAt: null,
+
+  // ==========================================
+  // CANCELLATION
+  // ==========================================
+
+  cancellationReason: null,
+
+  cancelledById: null,
+
+  cancelledByType: null,
+
+  // ==========================================
+  // REFUND
+  // ==========================================
+
+  refundedAmount: new Prisma.Decimal(0),
+});
 }
 
 // Validate final ticket amount
@@ -1324,9 +1545,13 @@ confirmedAt: null,
               },
             },
 
-            include: {
-              tickets: true,
-            },
+           include: {
+  tickets: {
+    include: {
+      guests: true,
+    },
+  },
+},
           });
 
           // ==========================================

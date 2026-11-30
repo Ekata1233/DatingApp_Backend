@@ -150,12 +150,14 @@ export const getUserEventCardSelect = (
   },
 
   // SINGLE DAY VENUE
-  venue: {
-    select: {
-      venueName: true,
-      fullAddress: true,
-    },
+ venue: {
+  select: {
+    venueName: true,
+    fullAddress: true,
+    distanceFromCity: true,
+    landmark: true,
   },
+},
 
   // PRICING TYPE
   priceType: true,

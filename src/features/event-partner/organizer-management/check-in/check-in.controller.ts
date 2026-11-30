@@ -222,11 +222,6 @@ const confirmCheckInBaseSchema = z.object({
     .trim()
     .min(1)
     .max(50),
-
-  guestIds: z
-    .array(z.string().uuid())
-    .min(1)
-    .max(100),
 });
 
 const confirmCheckInBodySchema =
