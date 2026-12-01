@@ -1,18 +1,3 @@
-// {
-//   "compilerOptions": {
-//     "target": "ES2020",
-//     "module": "CommonJS",
-//     "moduleResolution": "node",
-//     "rootDir": "./src",
-//     "outDir": "./dist",
-//     "esModuleInterop": true,
-//     "strict": true,
-//     "skipLibCheck": true,
-//     "removeComments": false
-//   },
-//   "exclude": ["prisma.config.ts"]
-// }
-
 {
   "compilerOptions": {
     "target": "ES2020",
@@ -24,27 +9,16 @@
     "resolveJsonModule": true,
     "strict": true,
     "skipLibCheck": true,
-    "removeComments": false
+    "removeComments": false,
+    "incremental": true,
+    "tsBuildInfoFile": "./node_modules/.cache/tsconfig.tsbuildinfo"
   },
-  "exclude": ["prisma.config.ts"]
+  "include": ["src/**/*.ts"],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "scripts",
+    "prisma.config.ts",
+    "test"
+  ]
 }
-
-
-
-
-// {
-//   "compilerOptions": {
-//     "target": "ES2020",
-//     "module": "CommonJS",
-//     "moduleResolution": "node",
-//     "rootDir": "./src",
-//     "outDir": "./dist",
-//     "esModuleInterop": true,
-//     "resolveJsonModule": true,
-//     "strict": true,
-//     "skipLibCheck": true,
-//     "removeComments": false
-//   },
-//   "include": ["src/**/*"],
-//   "exclude": ["node_modules", "dist"]
-// }

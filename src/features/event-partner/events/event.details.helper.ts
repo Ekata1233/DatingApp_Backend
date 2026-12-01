@@ -1549,3 +1549,75 @@ export const getPublicRelatedEvents = async (
     };
   });
 };
+
+// ======================================================
+// GET EVENT LIKES SUMMARY
+// ======================================================
+
+export const getEventLikesSummary = async (
+  eventId: string,
+) => {
+  const likes = await prisma.eventLike.findMany({
+    where: {
+      eventId,
+    },
+
+    orderBy: {
+      createdAt: "desc",
+    },
+
+    select: {
+      id: true,
+
+      userId: true,
+
+      createdAt: true,
+
+      user: {
+        select: {
+          id: true,
+
+          full_name: true,
+
+          photos: {
+            where: {
+              media_type: "IMAGE",
+            },
+
+            orderBy: [
+              {
+                order: "asc",
+              },
+              {
+                created_at: "asc",
+              },
+            ],
+
+            take: 1,
+
+            select: {
+              media_url: true,
+            },
+          },
+        },
+      },
+    },
+  });
+
+  return {
+    totalLikes: likes.length,
+
+    users: likes.map((like) => ({
+      likeId: like.id,
+
+      userId: like.userId,
+
+      fullName: like.user.full_name,
+
+      photoUrl:
+        like.user.photos[0]?.media_url ?? null,
+
+      likedAt: like.createdAt,
+    })),
+  };
+};

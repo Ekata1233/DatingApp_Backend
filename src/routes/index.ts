@@ -284,6 +284,8 @@ import organizerPayoutRoutes from "../features/event-partner/organizer-managemen
 import organizerProfileSummaryRoutes from "../features/event-partner/organizer-management/profile-summary/profile-summary.routes"
 import organizerNotificationRoutes from "../features/event-partner/organizer-management/notifications/notification.routes"
 import checkInRoutes from "../features/event-partner/organizer-management/check-in/check-in.routes" 
+import adminEventReortRoutes from "../features/user/event-reports/eventReport.routes"
+
 
 router.use("/event-partner",partnerAuthRoutes,emailVerificationRoutes,organizerRoutes)
 router.use("/event-partner/organizer-management/bank-account", organizerBankAccountRoutes);
@@ -306,7 +308,7 @@ router.use("/event-partner/host-management", createHostRoutes)
 router.use("/users/", myTicketsRoutes, eventLikeRoutes, userEventReviewRoutes, eventCheckoutRoute,userEventRoutes)
 
 
-router.use("/users-event/",userEventRoutes)
+router.use("/users-event/",userEventRoutes,adminEventReortRoutes)
 
 //===================================================
 //-----------------HOST ONBOARDING-------------------

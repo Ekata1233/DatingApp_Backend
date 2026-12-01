@@ -44,8 +44,6 @@ const getDayName = (
 // ======================================================
 // GET USER EVENTS SERVICE
 // ======================================================
-
-
 export const getAllUserEventsService = async (
   userId: string | null,
   query: GetUserEventsQuery,
@@ -54,15 +52,17 @@ export const getAllUserEventsService = async (
 
   const { page, limit } = query;
 
-  // STEP 1 - Resolve guest or authenticated user membership
+  // ==========================================
+  // STEP 1 - RESOLVE USER MEMBERSHIP
+  // ==========================================
 
- const membership = userId
-  ? await getUserEventMembership(userId, now)
-  : {
-      packageType: "FREE" as const,
+  const membership = userId
+    ? await getUserEventMembership(userId, now)
+    : {
+        packageType: "FREE" as const,
 
-      visibility: EventVisibility.FREE_AND_PREMIUM,
-    };
+        visibility: EventVisibility.FREE_AND_PREMIUM,
+      };
 
   console.log("[USER EVENTS] Membership:", {
     userId,
@@ -71,7 +71,9 @@ export const getAllUserEventsService = async (
     visibility: membership.visibility,
   });
 
-  // STEP 2 - Get published events based on visibility
+  // ==========================================
+  // STEP 2 - GET PUBLISHED EVENTS
+  // ==========================================
 
   const { events, total } =
     await findUserPublishedEvents(
@@ -81,7 +83,67 @@ export const getAllUserEventsService = async (
       now,
     );
 
-  // STEP 3 - Format event card response
+  // ==========================================
+  // STEP 3 - GET EVENT LIKES
+  // ==========================================
+
+  const eventIds = events.map((event) => event.id);
+
+  const [eventLikeCounts, userLikedEvents] =
+    await Promise.all([
+      // Total likes for every event
+
+      prisma.eventLike.groupBy({
+        by: ["eventId"],
+
+        where: {
+          eventId: {
+            in: eventIds,
+          },
+        },
+
+        _count: {
+          id: true,
+        },
+      }),
+
+      // Events liked by the authenticated user
+
+      userId
+        ? prisma.eventLike.findMany({
+            where: {
+              userId,
+
+              eventId: {
+                in: eventIds,
+              },
+            },
+
+            select: {
+              eventId: true,
+            },
+          })
+        : Promise.resolve([]),
+    ]);
+
+  // ==========================================
+  // STEP 4 - PREPARE LIKES MAP
+  // ==========================================
+
+  const eventLikesMap = new Map<string, number>(
+    eventLikeCounts.map((like) => [
+      like.eventId,
+      like._count.id,
+    ]),
+  );
+
+  const userLikedEventIds = new Set<string>(
+    userLikedEvents.map((like) => like.eventId),
+  );
+
+  // ==========================================
+  // STEP 5 - FORMAT EVENT CARD RESPONSE
+  // ==========================================
 
   const items = events.map((event) => {
     // Nearest upcoming event date
@@ -99,7 +161,9 @@ export const getAllUserEventsService = async (
     ];
 
     return {
+      // ======================================
       // BASIC DETAILS
+      // ======================================
 
       eventId: event.id,
 
@@ -116,7 +180,19 @@ export const getAllUserEventsService = async (
       coverPhoto:
         event.photos[0]?.photoUrl ?? null,
 
+      // ======================================
+      // NEW - EVENT LIKES
+      // ======================================
+
+      totalLikes:
+        eventLikesMap.get(event.id) ?? 0,
+
+      isLiked:
+        userLikedEventIds.has(event.id),
+
+      // ======================================
       // EVENT DATE DETAILS
+      // ======================================
 
       eventDateId: eventDate?.id ?? null,
 
@@ -136,7 +212,9 @@ export const getAllUserEventsService = async (
       timezone:
         eventDate?.timezone ?? null,
 
+      // ======================================
       // ALL UPCOMING EVENT DATES
+      // ======================================
 
       dates: event.dates.map((date) => ({
         eventDateId: date.id,
@@ -157,25 +235,31 @@ export const getAllUserEventsService = async (
         isMoreDate: date.isMoreDate,
       })),
 
-    // VENUE DETAILS
+      // ======================================
+      // VENUE DETAILS
+      // ======================================
 
-venueName:
-  event.venue?.venueName ?? null,
+      venueName:
+        event.venue?.venueName ?? null,
 
-fullAddress:
-  event.venue?.fullAddress ?? null,
+      fullAddress:
+        event.venue?.fullAddress ?? null,
 
-distanceFromCity:
-  event.venue?.distanceFromCity ?? null,
+      distanceFromCity:
+        event.venue?.distanceFromCity ?? null,
 
-landmark:
-  event.venue?.landmark ?? null,
+      landmark:
+        event.venue?.landmark ?? null,
 
+      // ======================================
       // PRICE TYPE
+      // ======================================
 
       priceType: event.priceType,
 
+      // ======================================
       // CAPACITY
+      // ======================================
 
       totalCapacity: event.totalCapacity,
 
@@ -187,7 +271,9 @@ landmark:
 
       coupleCapacity: event.coupleCapacity,
 
+      // ======================================
       // ENTRY PRICES
+      // ======================================
 
       menEntryPrice: decimalToNumber(
         event.menEntryPrice,
@@ -205,7 +291,9 @@ landmark:
         event.coupleEntryPrice,
       ),
 
+      // ======================================
       // DISCOUNT PERCENTAGES
+      // ======================================
 
       menDiscountPercentage: decimalToNumber(
         event.menDiscountPercentage,
@@ -223,7 +311,9 @@ landmark:
         event.coupleDiscountPercentage,
       ),
 
+      // ======================================
       // DISCOUNTED PRICES
+      // ======================================
 
       menDiscountedPrice: decimalToNumber(
         event.menDiscountedPrice,
@@ -241,7 +331,9 @@ landmark:
         event.coupleDiscountedPrice,
       ),
 
+      // ======================================
       // AGE AND GROUP
+      // ======================================
 
       minAge: event.minAge,
 
@@ -249,7 +341,9 @@ landmark:
 
       groupSize: event.groupSize,
 
+      // ======================================
       // MULTI DAY TRIP DETAILS
+      // ======================================
 
       totalDays:
         event.eventDurationType === "SINGLE_DAY"
@@ -284,7 +378,9 @@ landmark:
       destinationArea:
         event.tripDetails?.destinationArea ?? null,
 
+      // ======================================
       // DAY WISE AMENITIES
+      // ======================================
 
       tripDays:
         event.tripDetails?.days.map((day) => ({
@@ -295,7 +391,9 @@ landmark:
     };
   });
 
-  // STEP 4 - Return response
+  // ==========================================
+  // STEP 6 - RETURN RESPONSE
+  // ==========================================
 
   return {
     isAuthenticated: !!userId,
@@ -395,24 +493,20 @@ export const getUserEventByIdService = async (
   // STEP 4 - FETCH COMPLETE EVENT DETAILS
   // ====================================================
 
-  const event = await prisma.event.findFirst({
-    where: {
-      id: eventId,
+ const event = await prisma.event.findFirst({
+  where: {
+    id: eventId,
 
-      status: "PUBLISHED",
+    status: "PUBLISHED",
 
-      isDeleted: false,
+    isDeleted: false,
 
-      deletedAt: null,
+    deletedAt: null,
 
-      visibility: {
-        in: allowedVisibilities,
-      },
-
-      dates: {
-        some: availableDateWhere,
-      },
+    visibility: {
+      in: allowedVisibilities,
     },
+  },
 
     select: {
       // ================================================
@@ -895,17 +989,12 @@ export const getUserEventByIdService = async (
   // STEP 5 - VALIDATE EVENT ACCESS
   // ====================================================
 
-  if (!event) {
-    console.log(
-      "[USER EVENT DETAILS] Event unavailable:",
-      eventId,
-    );
-
-    throw new UserEventServiceError(
-      "Event not found or currently unavailable",
-      404,
-    );
-  }
+if (!event) {
+  throw new UserEventServiceError(
+    "Event not found",
+    404,
+  );
+}
 
   // ====================================================
   // STEP 6 - GET NEAREST UPCOMING EVENT DATE
