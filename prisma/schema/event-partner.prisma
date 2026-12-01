@@ -1,29 +1,30 @@
 model EventPartner {
-  id                   String             @id @default(uuid()) @db.Uuid
-  fullName             String?
-  phoneNumber          String             @unique
-  isPhoneVerified      Boolean            @default(false)
-  phoneVerifiedAt      DateTime?
-  email                String?            @unique
-  isEmailVerified      Boolean            @default(false)
-  emailVerifiedAt      DateTime?
-  gender               HostGender?
-  languages            String[]           @default([])
-  profilePhoto         String?
-  whatsappUpdates      Boolean            @default(false)
-  accountStatus        PartnerStatus      @default(ACTIVE)
-  sessionId            String?
-  deviceToken          String?
-  lastLoginAt          DateTime?
-  lastActiveAt         DateTime?
-  deletedAt            DateTime?
-  createdAt            DateTime           @default(now())
-  updatedAt            DateTime           @updatedAt
-  businesses           BusinessDetails[]
-  hosts                Host[]
-  signedAgreements     PartnerAgreement[]
-  consents             PartnerConsent[]
-  performedHostActions HostActivityLog[]
+  id                     String                  @id @default(uuid()) @db.Uuid
+  fullName               String?
+  phoneNumber            String                  @unique
+  isPhoneVerified        Boolean                 @default(false)
+  phoneVerifiedAt        DateTime?
+  email                  String?                 @unique
+  isEmailVerified        Boolean                 @default(false)
+  emailVerifiedAt        DateTime?
+  gender                 HostGender?
+  languages              String[]                @default([])
+  profilePhoto           String?
+  whatsappUpdates        Boolean                 @default(false)
+  accountStatus          PartnerStatus           @default(ACTIVE)
+  sessionId              String?
+  deviceToken            String?
+  lastLoginAt            DateTime?
+  lastActiveAt           DateTime?
+  deletedAt              DateTime?
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
+  businesses             BusinessDetails[]
+  hosts                  Host[]
+  signedAgreements       PartnerAgreement[]
+  consents               PartnerConsent[]
+  performedHostActions   HostActivityLog[]
+  organizerNotifications OrganizerNotification[]
 
   @@map("event_partners")
 }
@@ -95,12 +96,45 @@ model BusinessDetails {
   businessReviews          BusinessReview[]
   verifyId                 VerifyId?
   yourEvents               YourEvents?
+  organizerNotifications   OrganizerNotification[]
 
   @@index([partnerId, status])
   @@index([gstNumber])
   @@index([registrationNumber])
   @@index([status])
   @@map("business_details")
+}
+
+model OrganizerNotification {
+  id         String                    @id @default(uuid()) @db.Uuid
+  partnerId  String                    @db.Uuid
+  businessId String                    @db.Uuid
+  type       OrganizerNotificationType
+  title      String
+  body       String                    @db.Text
+  data       Json?
+  readAt     DateTime?
+  createdAt  DateTime                  @default(now())
+
+  partner  EventPartner    @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  business BusinessDetails @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([partnerId, businessId, createdAt])
+  @@index([partnerId, businessId, readAt])
+  @@map("organizer_notifications")
+}
+
+enum OrganizerNotificationType {
+  BOOKING_CONFIRMED
+  BOOKING_CANCELLED
+  EVENT_REMINDER
+  EVENT_APPROVED
+  EVENT_CHANGES_REQUESTED
+  HOST_INVITATION_ACCEPTED
+  REVIEW_RECEIVED
+  PAYOUT_SCHEDULED
+  PAYOUT_PAID
+  SYSTEM
 }
 
 model VerifyId {

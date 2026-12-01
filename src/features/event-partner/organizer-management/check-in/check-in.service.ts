@@ -5,7 +5,7 @@ import { CheckInContext, CheckInDb, CheckOutInput, ConfirmCheckInInput, GetCheck
 
 type VerifyCheckInInput = {
   businessId: string;
-  eventId: string;
+  eventId?: string;
   eventDateId?: string;
 } & (
   | {
@@ -154,41 +154,7 @@ export const verifyCheckInService = async (
   const now = new Date();
 
   // ==========================================
-  // 1. VALIDATE EVENT OWNERSHIP
-  // ==========================================
-
-  const event = await prisma.event.findFirst({
-    where: {
-      id: eventId,
-      businessDetailsId: businessId,
-      isDeleted: false,
-      deletedAt: null,
-    },
-    select: {
-      id: true,
-      title: true,
-      status: true,
-    },
-  });
-
-  if (!event) {
-    throw new CheckInError(
-      404,
-      "Event not found",
-      "EVENT_NOT_FOUND"
-    );
-  }
-
-  if (event.status !== "PUBLISHED") {
-    throw new CheckInError(
-      400,
-      "Check-in is not available for this event",
-      "EVENT_NOT_ACTIVE"
-    );
-  }
-
-  // ==========================================
-  // 2. PREPARE TICKET SEARCH CONDITION
+  // 1. PREPARE TICKET SEARCH CONDITION
   // ==========================================
 
   let ticketWhere: Prisma.EventBookingTicketWhereInput;
@@ -216,7 +182,7 @@ export const verifyCheckInService = async (
   }
 
   // ==========================================
-  // 3. FIND TICKET
+  // 2. FIND TICKET
   // ==========================================
 
  const ticket = await prisma.eventBookingTicket.findFirst({
@@ -224,7 +190,7 @@ export const verifyCheckInService = async (
     ...ticketWhere,
 
     booking: {
-      eventId,
+      ...(eventId ? { eventId } : {}),
       ...(eventDateId ? { eventDateId } : {}),
 
       event: {
@@ -298,8 +264,42 @@ export const verifyCheckInService = async (
   if (!ticket) {
     throw new CheckInError(
       404,
-      "Invalid ticket or ticket does not belong to this event date",
+      "Invalid ticket or ticket is unavailable for this organizer",
       "TICKET_NOT_FOUND"
+    );
+  }
+
+  // ==========================================
+  // 3. VALIDATE THE BOOKED EVENT
+  // ==========================================
+
+  const event = await prisma.event.findFirst({
+    where: {
+      id: ticket.booking.eventId,
+      businessDetailsId: businessId,
+      isDeleted: false,
+      deletedAt: null,
+    },
+    select: {
+      id: true,
+      title: true,
+      status: true,
+    },
+  });
+
+  if (!event) {
+    throw new CheckInError(
+      404,
+      "Event not found",
+      "EVENT_NOT_FOUND"
+    );
+  }
+
+  if (event.status !== "PUBLISHED") {
+    throw new CheckInError(
+      400,
+      "Check-in is not available for this event",
+      "EVENT_NOT_ACTIVE"
     );
   }
 
@@ -310,7 +310,7 @@ export const verifyCheckInService = async (
   const eventDate = await prisma.eventDate.findFirst({
     where: {
       id: ticket.booking.eventDateId,
-      eventId,
+      eventId: event.id,
     },
     select: {
       id: true,

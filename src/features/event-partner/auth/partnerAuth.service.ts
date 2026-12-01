@@ -1119,6 +1119,14 @@ export const selectPartnerRole = async ({
     nextScreen,
   };
 };
+export async function savePartnerDeviceTokenService(partnerId: string, sessionId: string, deviceToken: string) {
+  const result = await prisma.eventPartner.updateMany({
+    where: { id: partnerId, sessionId, accountStatus: "ACTIVE", deletedAt: null, isPhoneVerified: true },
+    data: { deviceToken },
+  });
+  return result.count === 1;
+}
+
 // ======================================================
 // 5. LOGOUT
 // ======================================================

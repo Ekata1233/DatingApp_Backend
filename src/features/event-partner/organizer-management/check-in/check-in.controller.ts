@@ -18,6 +18,8 @@ const eventParamsSchema = z.object({
   eventId: z.string().uuid(),
 });
 
+const verifyEventParamsSchema = eventParamsSchema.partial();
+
 const eventDateIdSchema = z.string().uuid();
 const qrTicketSchema = z.object({
   method: z.literal("QR"),
@@ -110,7 +112,7 @@ export const verifyCheckInController = async (
     // 2. VALIDATE EVENT ID
     // ==========================================
 
-    const parsedParams = eventParamsSchema.safeParse(
+    const parsedParams = verifyEventParamsSchema.safeParse(
       req.params
     );
 

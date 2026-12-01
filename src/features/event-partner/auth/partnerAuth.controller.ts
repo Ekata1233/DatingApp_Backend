@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { z } from "zod";
 import { getOrganizerStepName } from "../onboarding/organizer/organizer-progress";
 
 import {
@@ -6,6 +7,7 @@ import {
   verifyPartnerOtp,
   selectPartnerRole,
   partnerLogoutService,
+  savePartnerDeviceTokenService,
 } from "./partnerAuth.service";
 
 import {
@@ -182,6 +184,33 @@ export const selectRole = async (
     });
   }
 };
+
+const partnerDeviceTokenSchema = z.object({
+  deviceToken: z.string().trim().min(1),
+});
+
+export async function savePartnerDeviceToken(req: PartnerRequest, res: Response) {
+  const partner = req.partner;
+  if (!partner) {
+    return res.status(401).json({ success: false, message: "Partner authentication required" });
+  }
+
+  const body = partnerDeviceTokenSchema.safeParse(req.body);
+  if (!body.success) {
+    return res.status(400).json({ success: false, message: "A non-empty deviceToken is required" });
+  }
+
+  try {
+    const saved = await savePartnerDeviceTokenService(partner.id, partner.sessionId, body.data.deviceToken);
+    if (!saved) {
+      return res.status(401).json({ success: false, message: "Partner session expired" });
+    }
+    return res.json({ success: true, message: "Device token saved successfully" });
+  } catch (error) {
+    console.error("Failed to save partner device token", error);
+    return res.status(500).json({ success: false, message: "Failed to save device token" });
+  }
+}
 
 // ======================================================
 // 4. LOGOUT

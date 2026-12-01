@@ -18,7 +18,7 @@ const router = Router();
 // ==========================================
 
 router.post(
-  "/events/:eventId/check-in/verify",
+  ["/check-in/verify", "/events/:eventId/check-in/verify"],
   partnerAuthMiddleware,
   requirePartnerRole("ORGANIZER"),
   verifyCheckInController
