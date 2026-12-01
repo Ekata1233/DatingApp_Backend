@@ -316,8 +316,10 @@ export const getAllAdminEventReportsService =
     };
 
     for (const item of statusCounts) {
-      counts[item.status] = item._count.id;
-    }
+counts[item.status] =
+  typeof item._count === "object" && item._count !== null
+    ? (item._count.id ?? 0)
+    : 0;    }
 
     return {
       summary: {
