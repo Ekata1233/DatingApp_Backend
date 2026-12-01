@@ -10,12 +10,13 @@ import {
   completeEventController,
   pauseEventController,
   cancelEventController,
+  resumeEventController,
   
 } from "./event.controller";
 
 import { partnerAuthMiddleware } from "../../../middleware/partnerAuth.middleware";
 import { requirePartnerRole } from "../../../middleware/partnerRole.middleware";
-import { cancelReactivationController, completeReactivationController, createReactivationController, getAllReactivationsController, getReactivationByIdController, pauseReactivationController, publishReactivationController, submitReactivationController, updateReactivationController } from "./event.reactivation.controller";
+import { cancelReactivationController, completeReactivationController, createReactivationController, getAllReactivationsController, getReactivationByIdController, pauseReactivationController, publishReactivationController, resumeReactivationController, submitReactivationController, updateReactivationController } from "./event.reactivation.controller";
 import authMiddleware from "../../../middleware/auth.middleware";
 
 const router = Router();
@@ -67,6 +68,12 @@ router.patch(
   "/events/:eventId/pause",
   organizerAccess,
   pauseEventController
+);
+
+router.patch(
+  "/events/:eventId/resume",
+  organizerAccess,
+  resumeEventController,
 );
 // Complete event occurrence
 router.patch(
@@ -156,7 +163,15 @@ router.patch(
   organizerAccess,
   pauseReactivationController,
 );
+// ======================================================
+// RESUME REACTIVATED EVENT
+// ======================================================
 
+router.patch(
+  "/events/:eventId/reactivate/:reactivationId/resume",
+  organizerAccess,
+  resumeReactivationController,
+);
 // ======================================================
 // COMPLETE REACTIVATED EVENT
 // ======================================================

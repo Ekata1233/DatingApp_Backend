@@ -15,11 +15,21 @@ export const eventDetailsInclude = {
   category: true,
 
   // Avoid returning private host account information
-  host: {
-    select: {
-      id: true,
+ host: {
+  select: {
+    id: true,
+    fullName: true,
+    phoneNumber: true,
+    email: true,
+    languages: true,
+
+    partner: {
+      select: {
+        profilePhoto: true,
+      },
     },
   },
+},
 
   photos: {
     orderBy: [

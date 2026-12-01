@@ -22,6 +22,8 @@ import {
   findAllReactivations,
 } from "./event.reactivation.repository";
 import { finalizeReactivationStatus, getReactivationLifecycleResult, validateActiveReactivation } from "./event.reactivation.lifecycle";
+import { enrichEventDetails } from "./event.details.helper";
+import { findOwnedEvent } from "./event.repository";
 
 const transactionOptions = {
   isolationLevel:
@@ -739,23 +741,65 @@ export const getAllReactivationsService = async (
 export const getReactivationByIdService = async (
   businessId: string,
   eventId: string,
-  reactivationId: string
+  reactivationId: string,
 ) => {
   const reactivation = await findOwnedReactivation(
     prisma,
     businessId,
     eventId,
-    reactivationId
+    reactivationId,
   );
 
   if (!reactivation) {
     throw new EventServiceError(
       "Reactivation request not found",
-      404
+      404,
     );
   }
 
-  return reactivation;
+  const event = await findOwnedEvent(
+    eventId,
+    businessId,
+  );
+
+  if (!event) {
+    throw new EventServiceError(
+      "Event not found",
+      404,
+    );
+  }
+
+  const eventDetails = await enrichEventDetails(
+    event,
+    reactivationId,
+  );
+
+  return {
+    ...reactivation,
+
+    event: eventDetails,
+
+    host: eventDetails.host,
+
+    selectedEventDateId:
+      eventDetails.selectedEventDateId,
+
+    bookingSummary:
+      eventDetails.bookingSummary,
+
+    whosJoining:
+      eventDetails.whosJoining,
+
+    // NEW
+    ratingAndReviews:
+      eventDetails.ratingAndReviews,
+
+    relatedEventsCount:
+      eventDetails.relatedEventsCount,
+
+    relatedEvents:
+      eventDetails.relatedEvents,
+  };
 };
 
 // ======================================================
@@ -1157,6 +1201,180 @@ export const cancelReactivationService = async (
         Prisma.TransactionIsolationLevel.Serializable,
 
       maxWait: 5000,
+      timeout: 30000,
+    },
+  );
+};
+
+// ======================================================
+// RESUME REACTIVATED EVENT SERVICE
+// ======================================================
+
+export const resumeReactivationService = async (
+  businessId: string,
+  eventId: string,
+  reactivationId: string,
+) => {
+  return prisma.$transaction(
+    async (tx) => {
+      const now = new Date();
+
+      // ==========================================
+      // STEP 1 - VALIDATE EVENT AND REACTIVATION
+      // ==========================================
+
+      const { event, reactivation } =
+        await validateActiveReactivation(
+          tx,
+          businessId,
+          eventId,
+          reactivationId,
+        );
+
+      // ==========================================
+      // STEP 2 - VALIDATE PAUSED STATUS
+      // ==========================================
+
+      if (
+        event.status === "PUBLISHED" &&
+        reactivation.status === "PUBLISHED"
+      ) {
+        throw new EventServiceError(
+          "Reactivated event is already published",
+          409,
+        );
+      }
+
+      if (
+        event.status !== "PAUSED" ||
+        reactivation.status !== "PAUSED"
+      ) {
+        throw new EventServiceError(
+          "Only paused reactivated events can be resumed",
+          409,
+        );
+      }
+
+      // ==========================================
+      // STEP 3 - CHECK ACTIVE SCHEDULED DATES
+      // ==========================================
+
+      const scheduledDates =
+        await tx.eventDate.count({
+          where: {
+            eventId,
+
+            reactivationId,
+
+            status: "SCHEDULED",
+
+            OR: [
+              {
+                endDateTime: {
+                  gt: now,
+                },
+              },
+              {
+                endDateTime: null,
+
+                startDateTime: {
+                  gt: now,
+                },
+              },
+            ],
+          },
+        });
+
+      if (scheduledDates === 0) {
+        throw new EventServiceError(
+          "No active scheduled dates available. Please create a new reactivation request.",
+          409,
+        );
+      }
+
+      // ==========================================
+      // STEP 4 - RESUME REACTIVATION
+      // ==========================================
+
+      const updatedReactivation =
+        await tx.eventReactivation.updateMany({
+          where: {
+            id: reactivationId,
+
+            eventId,
+
+            status: "PAUSED",
+          },
+
+          data: {
+            status: "PUBLISHED",
+
+            pausedAt: null,
+
+            pauseReason: null,
+          },
+        });
+
+      if (updatedReactivation.count !== 1) {
+        throw new EventServiceError(
+          "Reactivation status changed. Please retry.",
+          409,
+        );
+      }
+
+      // ==========================================
+      // STEP 5 - RESUME PARENT EVENT
+      // ==========================================
+
+      const updatedEvent =
+        await tx.event.updateMany({
+          where: {
+            id: eventId,
+
+            businessDetailsId: businessId,
+
+            isDeleted: false,
+
+            deletedAt: null,
+
+            status: "PAUSED",
+          },
+
+          data: {
+            status: "PUBLISHED",
+
+            eventReactiveStatus: "PUBLISHED",
+
+            pausedAt: null,
+
+            pauseReason: null,
+          },
+        });
+
+      if (updatedEvent.count !== 1) {
+        throw new EventServiceError(
+          "Event status changed. Please retry.",
+          409,
+        );
+      }
+
+      // ==========================================
+      // STEP 6 - RETURN UPDATED LIFECYCLE DATA
+      // ==========================================
+
+      return getReactivationLifecycleResult(
+        tx,
+        eventId,
+        reactivationId,
+      );
+    },
+
+    {
+      isolationLevel:
+        Prisma.TransactionIsolationLevel.Serializable,
+
+      maxWait: 5000,
+
       timeout: 30000,
     },
   );

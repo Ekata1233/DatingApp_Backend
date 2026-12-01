@@ -6,7 +6,11 @@ import { EventServiceError } from "./event.types";
 
 type LifecycleStatus = Extract<
   EventReactiveStatus,
-  "PAUSED" | "COMPLETED" | "EXPIRED" | "CANCELLED"
+  | "PUBLISHED"
+  | "PAUSED"
+  | "COMPLETED"
+  | "EXPIRED"
+  | "CANCELLED"
 >;
 
 export const syncPublishedReactivationLifecycle =
@@ -47,6 +51,10 @@ export const syncPublishedReactivationLifecycle =
       Prisma.EventReactivationUpdateInput = {
         status,
       };
+      if (status === "PUBLISHED") {
+  data.pausedAt = null;
+  data.pauseReason = null;
+}
 
     if (status === "PAUSED") {
       data.pausedAt = now;
@@ -356,8 +364,11 @@ export const finalizeReactivationStatus = async (
         eventId,
 
         status: {
-          in: ["PUBLISHED", "PAUSED"],
-        },
+  in:
+    status === "PUBLISHED"
+      ? ["PAUSED"]
+      : ["PUBLISHED", "PAUSED"],
+},
       },
 
       data: {

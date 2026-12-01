@@ -26,6 +26,7 @@ import {
   pauseReactivationService,
   completeReactivationService,
   cancelReactivationService,
+  resumeReactivationService,
 } from "./event.reactivation.service";
 
 // ======================================================
@@ -388,6 +389,60 @@ export const cancelReactivationController = async (
   } catch (error) {
     console.error(
       "[CANCEL REACTIVATION] Error:",
+      error,
+    );
+
+    return handleEventError(error, res);
+  }
+};
+
+// ======================================================
+// RESUME REACTIVATED EVENT CONTROLLER
+// ======================================================
+
+export const resumeReactivationController = async (
+  req: Request,
+  res: Response,
+) => {
+  try {
+    // Validate organizer
+
+    const organizer = getOrganizer(req);
+
+    // Validate event ID
+
+    const eventId = eventIdSchema.parse(
+      req.params.eventId,
+    );
+
+    // Validate reactivation ID
+
+    const reactivationId =
+      reactivationIdSchema.parse(
+        req.params.reactivationId,
+      );
+
+    // Resume reactivated event
+
+    const result =
+      await resumeReactivationService(
+        organizer.businessId,
+        eventId,
+        reactivationId,
+      );
+
+    return res.status(200).json({
+      success: true,
+
+      message:
+        "Reactivated event resumed successfully",
+
+      data: result,
+    });
+
+  } catch (error) {
+    console.error(
+      "[RESUME REACTIVATION] Error:",
       error,
     );
 
