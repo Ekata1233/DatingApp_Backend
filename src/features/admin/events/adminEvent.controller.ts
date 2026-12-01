@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { timingSafeEqual } from "node:crypto";
 
 import { ZodError } from "zod";
 
@@ -6,14 +7,45 @@ import {
     adminEventIdSchema,
   getAllAdminEventsQuerySchema,
   reviewAdminEventSchema,
+  setAdminEventTrendingSchema,
 } from "./adminEvent.validation";
 
 import {
     AdminEventServiceError,
   getAllAdminEventsService,
   reviewAdminEventService,
+  setAdminEventTrendingService,
 } from "./adminEvent.service";
 import { Prisma } from "@prisma/client";
+
+export async function setAdminEventTrendingController(req: Request, res: Response) {
+  const secret = process.env.ADMIN_EVENT_TRENDING_TOKEN;
+  if (!secret?.trim()) {
+    return res.status(503).json({ success: false, message: "Admin trending access is unavailable" });
+  }
+
+  const bearer = /^Bearer (\S+)$/i.exec(req.headers.authorization ?? "")?.[1];
+  const supplied = Buffer.from(bearer ?? "");
+  const expected = Buffer.from(secret);
+  if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+    return res.status(401).json({ success: false, message: "Admin authentication required" });
+  }
+
+  const eventId = adminEventIdSchema.safeParse(req.params.eventId);
+  const body = setAdminEventTrendingSchema.safeParse(req.body);
+  if (!eventId.success || !body.success) {
+    return res.status(400).json({ success: false, message: "A valid event ID and boolean isTrending are required" });
+  }
+
+  try {
+    const data = await setAdminEventTrendingService(eventId.data, body.data.isTrending);
+    if (!data) return res.status(404).json({ success: false, message: "Event not found" });
+    return res.json({ success: true, data });
+  } catch (error) {
+    console.error("Failed to update event trending status", error);
+    return res.status(500).json({ success: false, message: "Failed to update trending status" });
+  }
+}
 
 // ======================================================
 // GET ALL ADMIN EVENTS

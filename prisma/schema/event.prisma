@@ -14,6 +14,9 @@ model Event {
   tagline           String?
   about             String?
   visibility        EventVisibility?
+  // Trending Event - Admin Controlled
+  isTrending        Boolean            @default(false)
+  trendingAt        DateTime?
 
   // Step 2 - Photos
   highlightsCaption String?
@@ -128,6 +131,7 @@ model Event {
   reactivations   EventReactivation[]
   businessReviews BusinessReview[]
   likes           EventLike[]
+  reports         EventReport[]
   organizerVenue  OrganizerVenue?     @relation(fields: [organizerVenueId], references: [id], onDelete: Restrict)
 
   // Ratings Summary
@@ -158,6 +162,7 @@ model Event {
   @@index([businessDetailsId, status, updatedAt])
   @@index([businessDetailsId, deletedAt, status])
   @@index([eventReactiveStatus])
+  @@index([isTrending, status, trendingAt])
   @@map("events")
 }
 
@@ -202,6 +207,7 @@ model EventDate {
   ticketInventories EventTicketInventory[]
   eventWaitlists    EventWaitlist[]
   businessReviews   BusinessReview[]
+  reports           EventReport[]
   reactivation      EventReactivation?     @relation(fields: [reactivationId], references: [id], onDelete: Restrict)
 
   createdAt   DateTime  @default(now())
@@ -584,6 +590,7 @@ model EventBooking {
   tickets             EventBookingTicket[]
   histories           EventBookingHistory[]
   businessReviews     BusinessReview[]
+  reports             EventReport[]
   waitlist            EventWaitlist?
 
   @@index([userId])
@@ -763,6 +770,72 @@ model EventLike {
   @@index([userId, createdAt])
   @@index([eventId, createdAt])
   @@map("event_likes")
+}
+
+model EventReport {
+  id             String            @id @default(uuid()) @db.Uuid
+  eventId        String            @db.Uuid
+  event          Event             @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  userId         String            @db.Uuid
+  user           User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  eventDateId    String?           @db.Uuid
+  eventDate      EventDate?        @relation(fields: [eventDateId], references: [id], onDelete: Restrict)
+  bookingId      String?           @db.Uuid
+  booking        EventBooking?     @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  reason         EventReportReason
+  description    String?           @db.Text
+  evidencePhotos String[]          @default([])
+  status         EventReportStatus @default(PENDING)
+  adminAction    EventReportAction @default(NONE)
+  adminNote      String?           @db.Text
+  reviewedById   String?           @db.Uuid
+  reviewedAt     DateTime?
+  resolvedAt     DateTime?
+  rejectedAt     DateTime?
+  dismissedAt    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Indexes
+  @@index([eventId, status])
+  @@index([eventDateId, status])
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([reason, status])
+  @@index([bookingId])
+  @@index([reviewedById])
+  @@map("event_reports")
+}
+
+enum EventReportReason {
+  MISLEADING_INFORMATION
+  FAKE_EVENT
+  SAFETY_CONCERN
+  INAPPROPRIATE_CONTENT
+  HARASSMENT_OR_DISCRIMINATION
+  PAYMENT_ISSUE
+  EVENT_NOT_AS_DESCRIBED
+  SPAM
+  OTHER
+}
+
+enum EventReportStatus {
+  PENDING
+  UNDER_REVIEW
+  RESOLVED
+  REJECTED
+  DISMISSED
+}
+
+enum EventReportAction {
+  NONE
+  WARN_ORGANIZER
+  REQUEST_EVENT_CHANGES
+  PAUSE_EVENT
+  CANCEL_EVENT_DATE
+  CANCEL_EVENT
+  SUSPEND_ORGANIZER
 }
 
 enum EventWaitlistStatus {
