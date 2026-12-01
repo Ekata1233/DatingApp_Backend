@@ -46,32 +46,324 @@ const getDayName = (
 // ======================================================
 
 
+// export const getAllUserEventsService = async (
+//   userId: string | null,
+//   query: GetUserEventsQuery,
+// ) => {
+//   const now = new Date();
+
+//   const { page, limit } = query;
+
+//   // STEP 1 - Resolve guest or authenticated user membership
+
+//  const membership = userId
+//   ? await getUserEventMembership(userId, now)
+//   : {
+//       packageType: "FREE" as const,
+
+//       visibility: EventVisibility.FREE_AND_PREMIUM,
+//     };
+
+//   console.log("[USER EVENTS] Membership:", {
+//     userId,
+//     isAuthenticated: !!userId,
+//     packageType: membership.packageType,
+//     visibility: membership.visibility,
+//   });
+
+//   // STEP 2 - Get published events based on visibility
+
+//   const { events, total } =
+//     await findUserPublishedEvents(
+//       membership.visibility,
+//       page,
+//       limit,
+//       now,
+//     );
+
+//   // STEP 3 - Format event card response
+
+//   const items = events.map((event) => {
+//     // Nearest upcoming event date
+
+//     const eventDate = event.dates[0] ?? null;
+
+//     // Merge all stay amenities without duplicates
+
+//     const amenities = [
+//       ...new Set(
+//         event.tripDetails?.stays.flatMap(
+//           (stay) => stay.amenities,
+//         ) ?? [],
+//       ),
+//     ];
+
+//     return {
+//       // BASIC DETAILS
+
+//       eventId: event.id,
+
+//       title: event.title,
+
+//       eventDurationType: event.eventDurationType,
+
+//       tripType: event.tripType,
+
+//       visibility: event.visibility,
+
+//       category: event.category,
+
+//       coverPhoto:
+//         event.photos[0]?.photoUrl ?? null,
+
+//       // EVENT DATE DETAILS
+
+//       eventDateId: eventDate?.id ?? null,
+
+//       startDateTime:
+//         eventDate?.startDateTime ?? null,
+
+//       startDay: eventDate
+//         ? getDayName(
+//             eventDate.startDateTime,
+//             eventDate.timezone,
+//           )
+//         : null,
+
+//       endDateTime:
+//         eventDate?.endDateTime ?? null,
+
+//       timezone:
+//         eventDate?.timezone ?? null,
+
+//       // ALL UPCOMING EVENT DATES
+
+//       dates: event.dates.map((date) => ({
+//         eventDateId: date.id,
+
+//         startDateTime: date.startDateTime,
+
+//         startDay: getDayName(
+//           date.startDateTime,
+//           date.timezone,
+//         ),
+
+//         endDateTime: date.endDateTime,
+
+//         timezone: date.timezone,
+
+//         isPrimary: date.isPrimary,
+
+//         isMoreDate: date.isMoreDate,
+//       })),
+
+//     // VENUE DETAILS
+
+// venueName:
+//   event.venue?.venueName ?? null,
+
+// fullAddress:
+//   event.venue?.fullAddress ?? null,
+
+// distanceFromCity:
+//   event.venue?.distanceFromCity ?? null,
+
+// landmark:
+//   event.venue?.landmark ?? null,
+
+//       // PRICE TYPE
+
+//       priceType: event.priceType,
+
+//       // CAPACITY
+
+//       totalCapacity: event.totalCapacity,
+
+//       menCapacity: event.menCapacity,
+
+//       womenCapacity: event.womenCapacity,
+
+//       otherCapacity: event.otherCapacity,
+
+//       coupleCapacity: event.coupleCapacity,
+
+//       // ENTRY PRICES
+
+//       menEntryPrice: decimalToNumber(
+//         event.menEntryPrice,
+//       ),
+
+//       womenEntryPrice: decimalToNumber(
+//         event.womenEntryPrice,
+//       ),
+
+//       otherEntryPrice: decimalToNumber(
+//         event.otherEntryPrice,
+//       ),
+
+//       coupleEntryPrice: decimalToNumber(
+//         event.coupleEntryPrice,
+//       ),
+
+//       // DISCOUNT PERCENTAGES
+
+//       menDiscountPercentage: decimalToNumber(
+//         event.menDiscountPercentage,
+//       ),
+
+//       womenDiscountPercentage: decimalToNumber(
+//         event.womenDiscountPercentage,
+//       ),
+
+//       otherDiscountPercentage: decimalToNumber(
+//         event.otherDiscountPercentage,
+//       ),
+
+//       coupleDiscountPercentage: decimalToNumber(
+//         event.coupleDiscountPercentage,
+//       ),
+
+//       // DISCOUNTED PRICES
+
+//       menDiscountedPrice: decimalToNumber(
+//         event.menDiscountedPrice,
+//       ),
+
+//       womenDiscountedPrice: decimalToNumber(
+//         event.womenDiscountedPrice,
+//       ),
+
+//       otherDiscountedPrice: decimalToNumber(
+//         event.otherDiscountedPrice,
+//       ),
+
+//       coupleDiscountedPrice: decimalToNumber(
+//         event.coupleDiscountedPrice,
+//       ),
+
+//       // AGE AND GROUP
+
+//       minAge: event.minAge,
+
+//       maxAge: event.maxAge,
+
+//       groupSize: event.groupSize,
+
+//       // MULTI DAY TRIP DETAILS
+
+//       totalDays:
+//         event.eventDurationType === "SINGLE_DAY"
+//           ? 1
+//           : event.tripDetails?.totalDays ?? null,
+
+//       dayNumber:
+//         event.tripDetails?.days.map(
+//           (day) => day.dayNumber,
+//         ) ?? [],
+
+//       journeyThere:
+//         event.tripDetails?.journeyThere ?? null,
+
+//       journeyBack:
+//         event.tripDetails?.journeyBack ?? null,
+
+//       amenities,
+
+//       pickupCity:
+//         event.tripDetails?.pickupCity ?? null,
+
+//       pickupPoint:
+//         event.tripDetails?.pickupPoint ?? null,
+
+//       exactPickupSpot:
+//         event.tripDetails?.exactPickupSpot ?? null,
+
+//       destinationPlace:
+//         event.tripDetails?.destinationPlace ?? null,
+
+//       destinationArea:
+//         event.tripDetails?.destinationArea ?? null,
+
+//       // DAY WISE AMENITIES
+
+//       tripDays:
+//         event.tripDetails?.days.map((day) => ({
+//           dayNumber: day.dayNumber,
+
+//           amenities: day.stay?.amenities ?? [],
+//         })) ?? [],
+//     };
+//   });
+
+//   // STEP 4 - Return response
+
+//   return {
+//     isAuthenticated: !!userId,
+
+//     packageType: membership.packageType,
+
+//     visibility: membership.visibility,
+
+//     items,
+
+//     pagination: {
+//       page,
+//       limit,
+//       total,
+
+//       totalPages: Math.ceil(total / limit),
+
+//       hasNextPage: page * limit < total,
+
+//       hasPreviousPage: page > 1,
+//     },
+//   };
+// };
+
 export const getAllUserEventsService = async (
   userId: string | null,
   query: GetUserEventsQuery,
 ) => {
   const now = new Date();
 
-  const { page, limit } = query;
+  const {
+    type = "all",
+    page,
+    limit,
+  } = query;
 
-  // STEP 1 - Resolve guest or authenticated user membership
+  // ==========================================
+  // 1. RESOLVE USER MEMBERSHIP
+  // ==========================================
 
- const membership = userId
-  ? await getUserEventMembership(userId, now)
-  : {
-      packageType: "FREE" as const,
+  const membership = userId
+    ? await getUserEventMembership(userId, now)
+    : {
+        packageType: "FREE" as const,
 
-      visibility: EventVisibility.FREE_AND_PREMIUM,
-    };
+        visibility:
+          EventVisibility.FREE_AND_PREMIUM,
+      };
 
   console.log("[USER EVENTS] Membership:", {
     userId,
+
     isAuthenticated: !!userId,
+
     packageType: membership.packageType,
+
     visibility: membership.visibility,
+
+    type,
+
+    page,
+
+    limit,
   });
 
-  // STEP 2 - Get published events based on visibility
+  // ==========================================
+  // 2. FETCH EVENTS BASED ON TYPE
+  // ==========================================
 
   const { events, total } =
     await findUserPublishedEvents(
@@ -79,16 +371,17 @@ export const getAllUserEventsService = async (
       page,
       limit,
       now,
+      type,
     );
 
-  // STEP 3 - Format event card response
+  // ==========================================
+  // 3. FORMAT EVENT CARD RESPONSE
+  // ==========================================
 
   const items = events.map((event) => {
-    // Nearest upcoming event date
-
     const eventDate = event.dates[0] ?? null;
 
-    // Merge all stay amenities without duplicates
+    // Merge amenities without duplicates
 
     const amenities = [
       ...new Set(
@@ -105,7 +398,8 @@ export const getAllUserEventsService = async (
 
       title: event.title,
 
-      eventDurationType: event.eventDurationType,
+      eventDurationType:
+        event.eventDurationType,
 
       tripType: event.tripType,
 
@@ -115,6 +409,22 @@ export const getAllUserEventsService = async (
 
       coverPhoto:
         event.photos[0]?.photoUrl ?? null,
+
+      // TRENDING DETAILS
+
+      isTrending: event.isTrending,
+
+      trendingAt: event.trendingAt,
+
+      // RATING AND POPULARITY
+
+      averageRating: decimalToNumber(
+        event.averageRating,
+      ),
+
+      totalReviews: event.totalReviews,
+
+      totalLikes: event._count.likes,
 
       // EVENT DATE DETAILS
 
@@ -136,7 +446,7 @@ export const getAllUserEventsService = async (
       timezone:
         eventDate?.timezone ?? null,
 
-      // ALL UPCOMING EVENT DATES
+      // ALL MATCHING UPCOMING DATES
 
       dates: event.dates.map((date) => ({
         eventDateId: date.id,
@@ -157,19 +467,19 @@ export const getAllUserEventsService = async (
         isMoreDate: date.isMoreDate,
       })),
 
-    // VENUE DETAILS
+      // VENUE DETAILS
 
-venueName:
-  event.venue?.venueName ?? null,
+      venueName:
+        event.venue?.venueName ?? null,
 
-fullAddress:
-  event.venue?.fullAddress ?? null,
+      fullAddress:
+        event.venue?.fullAddress ?? null,
 
-distanceFromCity:
-  event.venue?.distanceFromCity ?? null,
+      distanceFromCity:
+        event.venue?.distanceFromCity ?? null,
 
-landmark:
-  event.venue?.landmark ?? null,
+      landmark:
+        event.venue?.landmark ?? null,
 
       // PRICE TYPE
 
@@ -295,32 +605,26 @@ landmark:
     };
   });
 
-  // STEP 4 - Return response
+  // ==========================================
+  // 4. RETURN RESPONSE WITH PAGINATION
+  // ==========================================
 
   return {
     isAuthenticated: !!userId,
-
     packageType: membership.packageType,
-
     visibility: membership.visibility,
-
+    type,
     items,
-
     pagination: {
       page,
       limit,
       total,
-
       totalPages: Math.ceil(total / limit),
-
       hasNextPage: page * limit < total,
-
       hasPreviousPage: page > 1,
     },
   };
 };
-
-
  // ======================================================
 // GET PUBLISHED USER EVENT DETAILS BY ID
 // ======================================================

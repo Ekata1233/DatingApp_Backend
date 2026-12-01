@@ -1,21 +1,30 @@
 import { z } from "zod";
 
-export const getUserEventsQuerySchema = z
-  .object({
-    page: z.coerce
-      .number()
-      .int()
-      .min(1)
-      .default(1),
+export const getUserEventsQuerySchema = z.object({
+  type: z
+    .enum(["all", "trending", "popular", "weekend"])
+    .default("all"),
 
-    limit: z.coerce
-      .number()
-      .int()
-      .min(1)
-      .max(100)
-      .default(20),
-  })
-  .strict();
+  page: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .default(1),
+
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .default(20),
+});
+
+export type GetUserEventsQuery = z.infer<
+  typeof getUserEventsQuerySchema
+>;
+
+export type UserEventListType =
+  GetUserEventsQuery["type"];
 
 
   // ======================================================
