@@ -221,6 +221,7 @@ import {
 import { createHash, randomBytes } from "crypto";
 
 import QRCode from "qrcode";
+import { notifyBookingConfirmed } from "../../event-partner/organizer-management/notifications/notification.service";
 
 export const confirmsEventBooking = async (
   tx: Prisma.TransactionClient,
@@ -413,6 +414,8 @@ export const confirmsEventBooking = async (
   // ==========================================
   // 9. RETURN UPDATED BOOKING
   // ==========================================
+
+  await notifyBookingConfirmed(tx, booking);
 
   return tx.eventBooking.findUniqueOrThrow({
     where: {

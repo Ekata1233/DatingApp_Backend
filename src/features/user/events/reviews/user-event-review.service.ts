@@ -3,6 +3,7 @@ import {
   EventBookingStatus,
   EventDateStatus,
   EventStatus,
+  type Prisma,
 } from "@prisma/client";
 import { prisma } from "../../../../prisma/prismaClient";
 import {
@@ -32,7 +33,15 @@ const getReviewableBooking = async ({ bookingId, userId }: ReviewBooking) => {
       eventDateId: true,
       status: true,
       paymentStatus: true,
-      event: { select: { businessDetailsId: true, status: true } },
+      user: { select: { full_name: true } },
+      event: {
+        select: {
+          title: true,
+          businessDetailsId: true,
+          status: true,
+          businessDetails: { select: { id: true, partnerId: true, brandName: true, tradeName: true, legalName: true } },
+        },
+      },
       eventDate: {
         select: { eventId: true, status: true, endDateTime: true },
       },
@@ -68,14 +77,18 @@ const getReviewableBooking = async ({ bookingId, userId }: ReviewBooking) => {
 export const createEventReview = async (reference: ReviewBooking, input: EventReviewInput) => {
   const booking = await getReviewableBooking(reference);
 
-  return prisma.eventReview.create({
-    data: {
-      ...input,
-      userId: reference.userId,
-      eventId: booking.eventId,
-      eventDateId: booking.eventDateId,
-      isVerified: true,
-    },
+  return prisma.$transaction(async (tx) => {
+    const review = await tx.eventReview.create({
+      data: {
+        ...input,
+        userId: reference.userId,
+        eventId: booking.eventId,
+        eventDateId: booking.eventDateId,
+        isVerified: true,
+      },
+    });
+    await notifyReview(tx, booking, review, "event");
+    return review;
   });
 };
 
@@ -90,15 +103,53 @@ export const createOrganizerReview = async (
     throw new UserEventReviewError(404, "Organizer business not found for this booking");
   }
 
-  return prisma.businessReview.create({
-    data: {
-      ...input,
-      businessId,
-      userId: reference.userId,
-      eventId: booking.eventId,
-      eventDateId: booking.eventDateId,
-      bookingId: booking.id,
-      isVerifiedGuest: true,
-    },
+  return prisma.$transaction(async (tx) => {
+    const review = await tx.businessReview.create({
+      data: {
+        ...input,
+        businessId,
+        userId: reference.userId,
+        eventId: booking.eventId,
+        eventDateId: booking.eventDateId,
+        bookingId: booking.id,
+        isVerifiedGuest: true,
+      },
+    });
+    await notifyReview(tx, booking, review, "organizer", review.isAnonymous);
+    return review;
   });
 };
+
+async function notifyReview(
+  tx: Prisma.TransactionClient,
+  booking: Awaited<ReturnType<typeof getReviewableBooking>>,
+  review: { id: string; rating: number },
+  target: "event" | "organizer",
+  isAnonymous = false,
+) {
+  const business = booking.event.businessDetails;
+  if (!business) return;
+
+  const authorName = isAnonymous ? "Anonymous guest" : booking.user.full_name?.trim() || "Guest";
+  const subject = target === "event" ? "review" : "organizer review";
+  const body = target === "event"
+    ? booking.event.title || "Event"
+    : business.brandName || business.tradeName || business.legalName || "Organizer";
+
+  await tx.organizerNotification.create({
+    data: {
+      partnerId: business.partnerId,
+      businessId: business.id,
+      type: "REVIEW_RECEIVED",
+      title: `New ${review.rating}★ ${subject} from ${authorName}`,
+      body,
+      data: {
+        target,
+        reviewId: review.id,
+        rating: review.rating,
+        eventId: booking.eventId,
+        eventDateId: booking.eventDateId,
+      },
+    },
+  });
+}
