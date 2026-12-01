@@ -133,6 +133,7 @@ model User {
   eventWaitlists                   EventWaitlist[]
   eventLikes                       EventLike[]
   eventBookingGuests               EventBookingGuest[]
+  eventReports                     EventReport[]
   intention                        IntentionOption?                @relation(fields: [intentionId], references: [id])
   waitlist                         Waitlist?
 

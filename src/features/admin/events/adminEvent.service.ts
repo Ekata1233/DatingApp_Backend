@@ -4,12 +4,29 @@ import { prisma } from "../../../prisma/prismaClient";
 
 import { GetAllAdminEventsQuery, ReviewAdminEventInput } from "./adminEvent.validation";
 
+export async function setAdminEventTrendingService(eventId: string, isTrending: boolean) {
+  return prisma.$transaction(async (tx) => {
+    const where = { id: eventId, isDeleted: false, deletedAt: null };
+    await tx.event.updateMany({
+      where: { ...where, isTrending: !isTrending },
+      data: { isTrending, trendingAt: isTrending ? new Date() : null },
+    });
+    const event = await tx.event.findFirst({
+      where,
+      select: { id: true, isTrending: true, trendingAt: true },
+    });
+    return event ? { eventId: event.id, isTrending: event.isTrending, trendingAt: event.trendingAt } : null;
+  });
+}
+
 // ======================================================
 // ADMIN EVENT LIST SELECT
 // ======================================================
 
 const adminEventListSelect = {
   id: true,
+  isTrending: true,
+  trendingAt: true,
 
   title: true,
 
@@ -181,6 +198,8 @@ export const getAllAdminEventsService = async (
 
     return {
       eventId: event.id,
+      isTrending: event.isTrending,
+      trendingAt: event.trendingAt,
 
       title: event.title,
 

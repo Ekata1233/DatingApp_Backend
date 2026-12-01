@@ -1,10 +1,6 @@
 import { Router } from "express";
 
 import {
-  adminAuthMiddleware,
-} from "../../../middlewares/adminAuth.middleware";
-
-import {
   getAllAdminEventReportsController,
   getAdminEventReportByIdController,
   reviewEventReportController,
@@ -12,31 +8,30 @@ import {
 
 const router = Router();
 
-// Protect all report management APIs
-
-router.use(adminAuthMiddleware);
-
-// Get all reports
+// ==========================================
+// GET ALL EVENT REPORTS
+// ==========================================
 
 router.get(
-  "/get-all",
-
+  "/event-reports/get-all",
   getAllAdminEventReportsController,
 );
 
-// Get single report
+// ==========================================
+// GET SINGLE EVENT REPORT
+// ==========================================
 
 router.get(
-  "/:reportId/get",
-
+  "/event-reports/:reportId/get",
   getAdminEventReportByIdController,
 );
 
-// Review report
+// ==========================================
+// REVIEW EVENT REPORT
+// ==========================================
 
 router.patch(
-  "/:reportId/review",
-
+  "/event-reports/:reportId/review",
   reviewEventReportController,
 );
 

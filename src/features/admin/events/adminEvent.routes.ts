@@ -3,6 +3,7 @@ import { Router } from "express";
 import {
   getAllAdminEventsController,
   reviewAdminEventController,
+  setAdminEventTrendingController,
 } from "./adminEvent.controller";
 
 const router = Router();
@@ -17,5 +18,7 @@ router.patch(
   "/events/:eventId/review",
   reviewAdminEventController
 );
+
+router.patch("/events/:eventId/trending", setAdminEventTrendingController);
 
 export default router;

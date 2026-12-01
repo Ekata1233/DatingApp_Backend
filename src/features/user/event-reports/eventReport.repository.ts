@@ -18,7 +18,7 @@ export const userEventReportSelect = {
   reason: true,
 
   description: true,
-
+evidencePhotos: true,
   status: true,
 
   adminAction: true,

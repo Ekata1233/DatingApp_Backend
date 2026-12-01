@@ -17,12 +17,11 @@ import {
   findMyEventReportById,
   userEventReportSelect,
 } from "./eventReport.repository";
+import { getUserEventMembership } from "../events/userEvent.repository";
 
 // Use your existing membership helper.
 // Adjust this import to its actual location.
-import {
-  getUserEventMembership,
-} from "../events/userEvent.service";
+
 
 // ==========================================
 // GET REPORT REASONS
@@ -117,6 +116,7 @@ export const createEventReportService = async (
   userId: string,
   eventId: string,
   input: CreateEventReportInput,
+  evidencePhotos: string[] = [],
 ) => {
   const now = new Date();
 
@@ -422,7 +422,7 @@ export const createEventReportService = async (
                 description:
                   input.description || null,
 
-                evidencePhotos: [],
+                evidencePhotos: evidencePhotos,
 
                 status: "PENDING",
 

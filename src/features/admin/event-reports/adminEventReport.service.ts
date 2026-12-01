@@ -405,148 +405,151 @@ export const getAdminEventReportByIdService =
 // REVIEW EVENT REPORT
 // ==========================================
 
-export const reviewEventReportService =
-  async (
-    adminId: string,
-    reportId: string,
-    input: ReviewEventReportInput,
-  ) => {
-    return prisma.$transaction(
-      async (tx) => {
-        const now = new Date();
 
-        // STEP 1 - Find report
 
-        const report =
-          await tx.eventReport.findUnique({
-            where: {
-              id: reportId,
-            },
+export const reviewEventReportService = async (
+  reportId: string,
+  input: ReviewEventReportInput,
+) => {
+  return prisma.$transaction(
+    async (tx) => {
+      const now = new Date();
 
-            select: {
-              id: true,
+      // ======================================
+      // STEP 1 - FIND REPORT
+      // ======================================
 
-              eventId: true,
-
-              eventDateId: true,
-
-              status: true,
-            },
-          });
-
-        if (!report) {
-          throw new EventReportError(
-            "Event report not found",
-            404,
-          );
-        }
-
-        // STEP 2 - Validate current status
-
-        if (
-          !["PENDING", "UNDER_REVIEW"].includes(
-            report.status,
-          )
-        ) {
-          throw new EventReportError(
-            "This report has already been closed",
-            409,
-          );
-        }
-
-        if (
-          report.status === input.status
-        ) {
-          throw new EventReportError(
-            "Report already has this status",
-            409,
-          );
-        }
-
-        if (
-          input.adminAction ===
-            "CANCEL_EVENT_DATE" &&
-          !report.eventDateId
-        ) {
-          throw new EventReportError(
-            "Event date is required for this action",
-            400,
-          );
-        }
-
-        // STEP 3 - Prepare review data
-
-        const updateData:
-          Prisma.EventReportUpdateManyMutationInput =
-          {
-            status: input.status,
-
-            adminAction: input.adminAction,
-
-            adminNote: input.adminNote,
-
-            reviewedById: adminId,
-
-            reviewedAt: now,
-
-            resolvedAt:
-              input.status === "RESOLVED"
-                ? now
-                : null,
-
-            rejectedAt:
-              input.status === "REJECTED"
-                ? now
-                : null,
-
-            dismissedAt:
-              input.status === "DISMISSED"
-                ? now
-                : null,
-          };
-
-        // STEP 4 - Update report
-        // This records the moderation decision.
-        // It does not execute event cancellation,
-        // refunds, warnings or suspension.
-
-        const updated =
-          await tx.eventReport.updateMany({
-            where: {
-              id: reportId,
-
-              status: report.status,
-            },
-
-            data: updateData,
-          });
-
-        if (updated.count !== 1) {
-          throw new EventReportError(
-            "Report was modified by another administrator",
-            409,
-          );
-        }
-
-        // STEP 5 - Return updated report
-
-        return tx.eventReport.findUniqueOrThrow({
+      const report =
+        await tx.eventReport.findUnique({
           where: {
             id: reportId,
           },
 
-          select: adminReportSelect,
+          select: {
+            id: true,
+
+            eventId: true,
+
+            eventDateId: true,
+
+            status: true,
+          },
         });
-      },
 
-      {
-        isolationLevel:
-          Prisma.TransactionIsolationLevel
-            .Serializable,
+      if (!report) {
+        throw new EventReportError(
+          "Event report not found",
+          404,
+        );
+      }
 
-        maxWait: 5000,
+      // ======================================
+      // STEP 2 - VALIDATE CURRENT STATUS
+      // ======================================
 
-        timeout: 15000,
-      },
-    );
-  };
+      if (
+        !["PENDING", "UNDER_REVIEW"].includes(
+          report.status,
+        )
+      ) {
+        throw new EventReportError(
+          "This report has already been closed",
+          409,
+        );
+      }
+
+      if (report.status === input.status) {
+        throw new EventReportError(
+          "Report already has this status",
+          409,
+        );
+      }
+
+      if (
+        input.adminAction === "CANCEL_EVENT_DATE" &&
+        !report.eventDateId
+      ) {
+        throw new EventReportError(
+          "Event date is required for this action",
+          400,
+        );
+      }
+
+      // ======================================
+      // STEP 3 - PREPARE REVIEW DATA
+      // ======================================
+
+      const updateData:
+        Prisma.EventReportUpdateManyMutationInput = {
+          status: input.status,
+
+          adminAction: input.adminAction,
+
+          adminNote: input.adminNote,
+
+          // Admin authentication not implemented
+          reviewedById: null,
+
+          reviewedAt: now,
+
+          resolvedAt:
+            input.status === "RESOLVED"
+              ? now
+              : null,
+
+          rejectedAt:
+            input.status === "REJECTED"
+              ? now
+              : null,
+
+          dismissedAt:
+            input.status === "DISMISSED"
+              ? now
+              : null,
+        };
+
+      // ======================================
+      // STEP 4 - UPDATE REPORT
+      // ======================================
+
+      const updated =
+        await tx.eventReport.updateMany({
+          where: {
+            id: reportId,
+
+            status: report.status,
+          },
+
+          data: updateData,
+        });
+
+      if (updated.count !== 1) {
+        throw new EventReportError(
+          "Report was modified by another request",
+          409,
+        );
+      }
+
+      // ======================================
+      // STEP 5 - RETURN UPDATED REPORT
+      // ======================================
+
+      return tx.eventReport.findUniqueOrThrow({
+        where: {
+          id: reportId,
+        },
+
+        select: adminReportSelect,
+      });
+    },
+
+    {
+      isolationLevel:
+        Prisma.TransactionIsolationLevel.Serializable,
+
+      maxWait: 5000,
+
+      timeout: 15000,
+    },
+  );
+};

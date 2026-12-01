@@ -18,6 +18,10 @@ export const adminEventIdSchema = z.string().uuid({
   message: "Invalid event ID",
 });
 
+export const setAdminEventTrendingSchema = z.strictObject({
+  isTrending: z.boolean(),
+});
+
 export const reviewAdminEventSchema = z
   .discriminatedUnion("status", [
 

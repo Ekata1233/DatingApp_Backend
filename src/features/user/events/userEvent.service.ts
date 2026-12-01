@@ -497,7 +497,7 @@ export const getUserEventByIdService = async (
   where: {
     id: eventId,
 
-    status: "PUBLISHED",
+    
 
     isDeleted: false,
 
@@ -995,7 +995,51 @@ if (!event) {
     404,
   );
 }
+const debugEvent = await prisma.event.findUnique({
+  where: {
+    id: eventId,
+  },
 
+  select: {
+    id: true,
+    title: true,
+    status: true,
+    visibility: true,
+    isDeleted: true,
+    deletedAt: true,
+  },
+});
+
+console.log("[DEBUG] Requested Event ID:", eventId);
+
+console.log("[DEBUG] Database Event:", debugEvent);
+
+console.log("[DEBUG] User ID:", userId);
+
+console.log("[DEBUG] Membership:", membership);
+
+console.log("[DEBUG] Allowed Visibilities:", allowedVisibilities);
+
+if (debugEvent) {
+  console.log("[DEBUG] Condition Check:", {
+    eventExists: true,
+
+    isPublished:
+      debugEvent.status === "PUBLISHED",
+
+    isNotDeleted:
+      debugEvent.isDeleted === false,
+
+    deletedAtIsNull:
+      debugEvent.deletedAt === null,
+
+    visibilityMatched:
+      debugEvent.visibility !== null &&
+      allowedVisibilities.includes(
+        debugEvent.visibility,
+      ),
+  });
+}
   // ====================================================
   // STEP 6 - GET NEAREST UPCOMING EVENT DATE
   // ====================================================

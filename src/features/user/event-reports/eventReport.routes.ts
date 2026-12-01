@@ -1,8 +1,6 @@
 import { Router } from "express";
 
-import {
-  authMiddleware,
-} from "../../../middlewares/auth.middleware";
+
 
 import {
   getEventReportReasonsController,
@@ -10,6 +8,7 @@ import {
   getMyEventReportsController,
   getMyEventReportByIdController,
 } from "./eventReport.controller";
+import authMiddleware from "../../../middleware/auth.middleware";
 
 const router = Router();
 

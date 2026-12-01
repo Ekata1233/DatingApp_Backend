@@ -20,39 +20,6 @@ import {
   handleEventReportError,
 } from "../../user/event-reports/eventReport.controller";
 
-import {
-  EventReportError,
-} from "../../user/event-reports/eventReport.types";
-
-// ==========================================
-// ADMIN REQUEST
-// ==========================================
-
-type AdminRequest = Request & {
-  admin?: {
-    id?: string;
-    adminId?: string;
-  };
-};
-
-const getAdminId = (
-  req: Request,
-): string => {
-  const admin = (req as AdminRequest).admin;
-
-  const adminId =
-    admin?.adminId ?? admin?.id;
-
-  if (!adminId) {
-    throw new EventReportError(
-      "Admin authentication required",
-      401,
-    );
-  }
-
-  return z.string().uuid().parse(adminId);
-};
-
 // ==========================================
 // GET ALL REPORTS
 // ==========================================
@@ -63,17 +30,21 @@ export const getAllAdminEventReportsController =
     res: Response,
   ) => {
     try {
-      getAdminId(req);
+      // STEP 1 - Validate query
 
       const query =
         getAllAdminEventReportsSchema.parse(
           req.query,
         );
 
+      // STEP 2 - Fetch reports
+
       const data =
         await getAllAdminEventReportsService(
           query,
         );
+
+      // STEP 3 - Return response
 
       return res.status(200).json({
         success: true,
@@ -101,17 +72,21 @@ export const getAdminEventReportByIdController =
     res: Response,
   ) => {
     try {
-      getAdminId(req);
+      // STEP 1 - Validate report ID
 
       const reportId =
         z.string().uuid().parse(
           req.params.reportId,
         );
 
+      // STEP 2 - Fetch report
+
       const data =
         await getAdminEventReportByIdService(
           reportId,
         );
+
+      // STEP 3 - Return response
 
       return res.status(200).json({
         success: true,
@@ -139,24 +114,29 @@ export const reviewEventReportController =
     res: Response,
   ) => {
     try {
-      const adminId = getAdminId(req);
+      // STEP 1 - Validate report ID
 
       const reportId =
         z.string().uuid().parse(
           req.params.reportId,
         );
 
+      // STEP 2 - Validate request body
+
       const input =
         reviewEventReportSchema.parse(
           req.body,
         );
 
+      // STEP 3 - Review report
+
       const data =
         await reviewEventReportService(
-          adminId,
           reportId,
           input,
         );
+
+      // STEP 4 - Return response
 
       return res.status(200).json({
         success: true,
