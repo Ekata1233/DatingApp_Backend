@@ -343,6 +343,125 @@ interface VerifyOtpParams {
   referralCode?: string;
 }
 
+// export const verifyOtp = async ({
+//   phoneNumber,
+//   otp,
+//   referralCode,
+// }: VerifyOtpParams): Promise<any> => {
+//   // =====================================
+//   // VALIDATION
+//   // =====================================
+
+//   const formattedNumber = normalizePhoneNumber(phoneNumber);
+
+//   const enteredOtp = String(otp ?? "").trim();
+
+//   if (!/^\d{6}$/.test(enteredOtp)) {
+//     throw new Error("Invalid OTP. Enter a 6-digit OTP");
+//   }
+//   // =====================================================
+//   // DEVELOPMENT HARDCODED OTP VERIFICATION
+//   // =====================================================
+
+//   const hardcodedOtpAllowed = isHardcodedOtpAllowed();
+
+//   if (hardcodedOtpAllowed && enteredOtp === HARDCODED_OTP) {
+
+//     return await handleVerifiedUser({
+//       phoneNumber: formattedNumber,
+//       referralCode,
+//     });
+//   }
+//   // =====================================
+//   // MSG91 CONFIG
+//   // =====================================
+
+//   const authKey = process.env.MSG91_AUTH_KEY;
+
+//   if (!authKey) {
+//     throw new Error("MSG91 auth key is not configured");
+//   }
+
+//   // =====================================
+//   // INTERNATIONAL MOBILE
+//   // =====================================
+
+//   const mobile = formattedNumber.slice(1);
+
+//   // =====================================
+//   // VERIFY OTP
+//   // =====================================
+
+//   const path =
+//     `/api/v5/otp/verify` +
+//     `?otp=${encodeURIComponent(enteredOtp)}` +
+//     `&mobile=${encodeURIComponent(mobile)}`;
+
+//   const options = {
+//     method: "GET",
+//     hostname: "control.msg91.com",
+//     path,
+
+//     headers: {
+//       authkey: authKey,
+//     },
+//   };
+
+//   const msg91Response: any = await new Promise((resolve, reject) => {
+//     const req = https.request(options, (res) => {
+//       const chunks: Buffer[] = [];
+
+//       res.on("data", (chunk) => {
+//         chunks.push(chunk);
+//       });
+
+//       res.on("end", () => {
+//         try {
+//           const body = Buffer.concat(chunks).toString();
+
+//           const parsedData = JSON.parse(body);
+
+//           if (res.statusCode && res.statusCode >= 400) {
+//             return reject(
+//               new Error(parsedData?.message || "OTP verification failed"),
+//             );
+//           }
+
+//           if (parsedData?.type !== "success") {
+//             return reject(new Error(parsedData?.message || "Invalid OTP"));
+//           }
+
+//           resolve(parsedData);
+//         } catch (error: any) {
+//           reject(error);
+//         }
+//       });
+//     });
+
+//     req.on("error", reject);
+
+//     req.setTimeout(15000, () => {
+//       req.destroy(new Error("OTP verification timed out"));
+//     });
+
+//     req.end();
+//   });
+
+//   // =====================================
+//   // VERIFIED USER
+//   // =====================================
+
+//   const result = await handleVerifiedUser({
+//     phoneNumber: formattedNumber,
+//     referralCode,
+//   });
+
+//   return {
+//     ...result,
+//     phoneNumber: formattedNumber,
+//   };
+// };
+
 export const verifyOtp = async ({
   phoneNumber,
   otp,
@@ -359,39 +478,46 @@ export const verifyOtp = async ({
   if (!/^\d{6}$/.test(enteredOtp)) {
     throw new Error("Invalid OTP. Enter a 6-digit OTP");
   }
-  // =====================================================
+
+  // =====================================
   // DEVELOPMENT HARDCODED OTP VERIFICATION
-  // =====================================================
+  // =====================================
 
   const hardcodedOtpAllowed = isHardcodedOtpAllowed();
 
-  if (hardcodedOtpAllowed && enteredOtp === HARDCODED_OTP) {
-
-    return await handleVerifiedUser({
-      phoneNumber: formattedNumber,
-      referralCode,
-    });
+  if (!hardcodedOtpAllowed) {
+    throw new Error("Hardcoded OTP verification is disabled");
   }
+
+  if (enteredOtp !== HARDCODED_OTP) {
+    throw new Error("Invalid OTP");
+  }
+
   // =====================================
-  // MSG91 CONFIG
+  // MSG91 CONFIG - TEMPORARILY DISABLED
   // =====================================
 
+  /*
   const authKey = process.env.MSG91_AUTH_KEY;
 
   if (!authKey) {
     throw new Error("MSG91 auth key is not configured");
   }
+  */
 
   // =====================================
-  // INTERNATIONAL MOBILE
+  // INTERNATIONAL MOBILE - DISABLED
   // =====================================
 
+  /*
   const mobile = formattedNumber.slice(1);
+  */
 
   // =====================================
-  // VERIFY OTP
+  // MSG91 VERIFY OTP - TEMPORARILY DISABLED
   // =====================================
 
+  /*
   const path =
     `/api/v5/otp/verify` +
     `?otp=${encodeURIComponent(enteredOtp)}` +
@@ -428,7 +554,9 @@ export const verifyOtp = async ({
           }
 
           if (parsedData?.type !== "success") {
-            return reject(new Error(parsedData?.message || "Invalid OTP"));
+            return reject(
+              new Error(parsedData?.message || "Invalid OTP")
+            );
           }
 
           resolve(parsedData);
@@ -446,6 +574,7 @@ export const verifyOtp = async ({
 
     req.end();
   });
+  */
 
   // =====================================
   // VERIFIED USER
@@ -461,7 +590,6 @@ export const verifyOtp = async ({
     phoneNumber: formattedNumber,
   };
 };
-
 /* =========================================================
    USER SELECTION
 ========================================================= */
