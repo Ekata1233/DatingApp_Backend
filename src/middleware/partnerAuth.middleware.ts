@@ -163,19 +163,13 @@ export const partnerAuthMiddleware = async (
     // SINGLE DEVICE SESSION
     // ==========================================
 
-    // if (
-    //   !partner.sessionId ||
-    //   partner.sessionId !== decoded.sessionId
-    // ) {
-    //   return res.status(401).json({
-    //     success: false,
-
-    //     code: "SESSION_EXPIRED",
-
-    //     message:
-    //       "Session expired. Please login again",
-    //   });
-    // }
+    if (partner.sessionId !== decoded.sessionId) {
+      return res.status(401).json({
+        success: false,
+        code: "SESSION_EXPIRED",
+        message: "Session expired. Please login again",
+      });
+    }
 
     // ==========================================
     // ATTACH PARTNER TO REQUEST
