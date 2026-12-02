@@ -1,4 +1,4 @@
-import { EventBookingStatus } from "@prisma/client";
+import { EventBookingStatus, EventRefundMethod } from "@prisma/client";
 import { z } from "zod";
 
 export const bookingIdSchema = z.string().uuid();
@@ -25,15 +25,37 @@ export const getUserEventBookingsSchema = z
 
 export const cancelEventBookingSchema = z
   .object({
-    reason: z.string().trim().min(1).max(100),
-
-    comment: z
+    reason: z
       .string()
       .trim()
-      .max(500)
+      .max(100, "Reason cannot exceed 100 characters")
       .optional(),
+
+    refundMethod: z
+      .nativeEnum(EventRefundMethod)
+      .optional(),
+
+    expectedRefundAmount: z
+      .number()
+      .finite()
+      .nonnegative(),
   })
-  .strict();
+  .superRefine((data, ctx) => {
+    // ================================================
+    // REFUND METHOD REQUIRED
+    // ================================================
+
+    if (
+      data.expectedRefundAmount > 0 &&
+      !data.refundMethod
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["refundMethod"],
+        message: "Please select a refund method",
+      });
+    }
+  });
 
 export type GetUserEventBookingsQuery = z.infer<
   typeof getUserEventBookingsSchema

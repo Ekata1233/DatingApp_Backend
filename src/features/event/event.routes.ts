@@ -3,7 +3,6 @@ import { Router } from "express";
 import authMiddleware from "../../middleware/auth.middleware";
 
 import {
-  cancelEventBookingController,
   getEventBookingPaymentSuccessController,
   getUserEventBookingsController,
 } from "./event.controller";
@@ -36,10 +35,10 @@ router.get(
 // CANCEL BOOKING
 // ============================================
 
-router.post(
-  "/event-bookings/:bookingId/cancel",
-  authMiddleware,
-  cancelEventBookingController,
-);
+// router.post(
+//   "/event-bookings/:bookingId/cancel",
+//   authMiddleware,
+//   cancelEventBookingController,
+// );
 
 export default router;

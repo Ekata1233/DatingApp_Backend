@@ -104,8 +104,8 @@ import inAppPurchaseRoutes from "../features/payment/inAppPurchase/purchaseVerif
 import purchaseHistoryRoutes from "../features/purchase-history/purchase-history.routes"
 import packageProgram from "../features/admin/package/package-programs/packagePrograms.routes"
 import usersRoutes from "../features/admin/onboarding/users/users.route"
-
 import activityRoutes from "../features/user/activity/activity.routes"
+import eventCancellationRoutes from "../features/event-partner/events/eventCancellation/eventCancellation.routes"
 
 
 const router = Router();
@@ -237,8 +237,10 @@ router.use("/user", matchAnalysisRoutes)
 //IN APP PURCHASE
 router.use("/user", inAppPurchaseRoutes)
 
-// -------------------------
+//EVENT CANCELLATION
 
+// -------------------------
+router.use("/user-event", eventCancellationRoutes)
 
 
 
