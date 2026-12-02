@@ -19,7 +19,7 @@ import {
   saveEventRelations,
 } from "./event.repository";
 import { prisma } from "../../../prisma/prismaClient";
-import { enrichEventDetails } from "./event.details.helper";
+import { enrichEventDetails, getEventLikesSummary } from "./event.details.helper";
 
 // Identify event format
 const getEventFormat = (
@@ -715,10 +715,18 @@ export const getAllEventsService = async (
 // GET EVENT BY ID
 // ======================================================
 
+// ======================================================
+// GET ORGANIZER EVENT BY ID
+// ======================================================
+
 export const getEventByIdService = async (
   businessId: string,
   eventId: string,
 ) => {
+  // ====================================================
+  // STEP 1 - FIND ORGANIZER EVENT
+  // ====================================================
+
   const event = await findOwnedEvent(
     eventId,
     businessId,
@@ -731,7 +739,28 @@ export const getEventByIdService = async (
     );
   }
 
-  return enrichEventDetails(event);
+  // ====================================================
+  // STEP 2 - FETCH EVENT DETAILS AND LIKES
+  // ====================================================
+
+  const [
+    eventDetails,
+    likeSummary,
+  ] = await Promise.all([
+    enrichEventDetails(event),
+
+    getEventLikesSummary(event.id),
+  ]);
+
+  // ====================================================
+  // STEP 3 - RETURN COMPLETE EVENT DETAILS
+  // ====================================================
+
+  return {
+    ...eventDetails,
+
+    likeSummary,
+  };
 };
 
 // ======================================================
