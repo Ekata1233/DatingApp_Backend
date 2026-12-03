@@ -798,12 +798,13 @@ export const getAllEventsService = async (
 export const getEventByIdService = async (
   businessId: string,
   eventId: string,
+  hostId?: string,
 ) => {
   // ====================================================
   // STEP 1 - FIND ORGANIZER EVENT
   // ====================================================
 
-  const event = await findOwnedEvent(eventId, businessId);
+  const event = await findOwnedEvent(eventId, businessId, hostId);
 
   if (!event) {
     throw new EventServiceError("Event not found", 404);
