@@ -10,7 +10,6 @@ import {
   EventDurationType,
 } from "@prisma/client";
 
-
 import {
   HostSummaryAuth,
   HostSummaryQuery,
@@ -44,10 +43,7 @@ const DEFAULT_TIMEZONE = "Asia/Kolkata";
 // GET LOCAL CALENDAR DAY
 // =====================================================
 
-const getLocalDayNumber = (
-  date: Date,
-  timezone: string,
-): number => {
+const getLocalDayNumber = (date: Date, timezone: string): number => {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: timezone,
     year: "numeric",
@@ -55,31 +51,20 @@ const getLocalDayNumber = (
     day: "2-digit",
   }).formatToParts(date);
 
-  const year = Number(
-    parts.find((part) => part.type === "year")?.value,
-  );
+  const year = Number(parts.find((part) => part.type === "year")?.value);
 
-  const month = Number(
-    parts.find((part) => part.type === "month")?.value,
-  );
+  const month = Number(parts.find((part) => part.type === "month")?.value);
 
-  const day = Number(
-    parts.find((part) => part.type === "day")?.value,
-  );
+  const day = Number(parts.find((part) => part.type === "day")?.value);
 
-  return Math.floor(
-    Date.UTC(year, month - 1, day) / 86400000,
-  );
+  return Math.floor(Date.UTC(year, month - 1, day) / 86400000);
 };
 
 // =====================================================
 // GET GREETING
 // =====================================================
 
-const getGreeting = (
-  now: Date,
-  timezone: string,
-): string => {
+const getGreeting = (now: Date, timezone: string): string => {
   const hour = Number(
     new Intl.DateTimeFormat("en-GB", {
       timeZone: timezone,
@@ -119,10 +104,7 @@ const getInitials = (fullName: string): string => {
 // FORMAT BOARDING TIME
 // =====================================================
 
-const formatTime = (
-  date: Date | null,
-  timezone: string,
-): string | null => {
+const formatTime = (date: Date | null, timezone: string): string | null => {
   if (!date) {
     return null;
   }
@@ -142,6 +124,10 @@ const formatTime = (
 const getBoardingSummary = async (
   eventDateId: string,
 ): Promise<HostBoardingSummary> => {
+  // =====================================================
+  // STEP 1 - ELIGIBLE BOOKED GUESTS
+  // =====================================================
+
   const guestWhere: Prisma.EventBookingGuestWhereInput = {
     bookingTicket: {
       status: {
@@ -171,82 +157,93 @@ const getBoardingSummary = async (
     },
   };
 
-  // ==========================================
-  // GROUP GUESTS BY GENDER AND BOARDING STATUS
-  // ==========================================
+  // =====================================================
+  // STEP 2 - TOTAL GUESTS AND BOARDED GUESTS
+  // =====================================================
 
-  const [totalGuests, boardedGroups] =
-    await prisma.$transaction(
-      [
-        prisma.eventBookingGuest.count({
-          where: guestWhere,
-        }),
+  const [totalGuests, boardedGroups] = await prisma.$transaction(
+    [
+      prisma.eventBookingGuest.count({
+        where: guestWhere,
+      }),
 
-        prisma.eventBookingGuest.groupBy({
-          by: ["gender"],
+      prisma.eventBookingGuest.groupBy({
+        by: ["gender"],
 
-          where: {
-            ...guestWhere,
+        where: {
+          ...guestWhere,
 
-            checkedInAt: {
-              not: null,
-            },
+          checkedInAt: {
+            not: null,
           },
+        },
 
-          _count: {
-            _all: true,
-          },
-        }),
-      ],
-      {
-        isolationLevel:
-          Prisma.TransactionIsolationLevel.RepeatableRead,
-      },
-    );
+        // FIX: REQUIRED ORDER BY
+        orderBy: {
+          gender: "asc",
+        },
+
+        _count: {
+          _all: true,
+        },
+      }),
+    ],
+    {
+      isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+    },
+  );
+
+  // =====================================================
+  // STEP 3 - INITIALIZE COUNTS
+  // =====================================================
 
   let boardedGuests = 0;
   let women = 0;
   let men = 0;
   let others = 0;
 
+  // =====================================================
+  // STEP 4 - CALCULATE GENDER-WISE BOARDING
+  // =====================================================
+
   for (const group of boardedGroups) {
     const gender = group.gender?.trim().toUpperCase();
 
-    const count = group._count._all;
+    // FIX: SAFE PRISMA COUNT
+    const count =
+      typeof group._count === "object" && group._count !== null
+        ? (group._count._all ?? 0)
+        : 0;
 
     boardedGuests += count;
 
-    if (
-      gender === "WOMAN" ||
-      gender === "WOMEN" ||
-      gender === "FEMALE"
-    ) {
+    if (gender === "WOMAN" || gender === "WOMEN" || gender === "FEMALE") {
       women += count;
-    } else if (
-      gender === "MAN" ||
-      gender === "MEN" ||
-      gender === "MALE"
-    ) {
+    } else if (gender === "MAN" || gender === "MEN" || gender === "MALE") {
       men += count;
     } else {
       others += count;
     }
   }
 
-  const missing = Math.max(
-    totalGuests - boardedGuests,
-    0,
-  );
+  // =====================================================
+  // STEP 5 - CALCULATE MISSING GUESTS
+  // =====================================================
+
+  const missing = Math.max(totalGuests - boardedGuests, 0);
+
+  // =====================================================
+  // STEP 6 - CALCULATE BOARDING PROGRESS
+  // =====================================================
 
   const progressPercentage =
     totalGuests > 0
-      ? Math.min(
-          Math.round(
-            (boardedGuests / totalGuests) * 100,
-          ),
-          100,
-        )
+      ? Math.min(Math.round((boardedGuests / totalGuests) * 100), 100)
       : 0;
+
+  // =====================================================
+  // STEP 7 - RETURN BOARDING SUMMARY
+  // =====================================================
 
   return {
     totalGuests,
@@ -317,10 +314,7 @@ export const getHostSummaryService = async (
   });
 
   if (!host) {
-    throw new HostSummaryError(
-      "Active host profile not found",
-      403,
-    );
+    throw new HostSummaryError("Active host profile not found", 403);
   }
 
   // =====================================================
@@ -390,9 +384,7 @@ export const getHostSummaryService = async (
   // Include recent dates to support events with
   // no endDateTime that started earlier today.
 
-  const recentDate = new Date(
-    now.getTime() - 48 * 60 * 60 * 1000,
-  );
+  const recentDate = new Date(now.getTime() - 48 * 60 * 60 * 1000);
 
   const eventDates = await prisma.eventDate.findMany({
     where: {
@@ -481,18 +473,12 @@ export const getHostSummaryService = async (
   // STEP 5 - FIND TODAY'S EVENT
   // =====================================================
 
-  const isEventToday = (
-    item: (typeof eventDates)[number],
-  ): boolean => {
-    const timezone =
-      item.timezone || DEFAULT_TIMEZONE;
+  const isEventToday = (item: (typeof eventDates)[number]): boolean => {
+    const timezone = item.timezone || DEFAULT_TIMEZONE;
 
     const today = getLocalDayNumber(now, timezone);
 
-    const startDay = getLocalDayNumber(
-      item.startDateTime,
-      timezone,
-    );
+    const startDay = getLocalDayNumber(item.startDateTime, timezone);
 
     const endDay = getLocalDayNumber(
       item.endDateTime ?? item.startDateTime,
@@ -509,10 +495,7 @@ export const getHostSummaryService = async (
   const ongoingEvent = todaysEvents.find((item) => {
     return (
       item.startDateTime <= now &&
-      (
-        item.endDateTime === null ||
-        item.endDateTime >= now
-      )
+      (item.endDateTime === null || item.endDateTime >= now)
     );
   });
 
@@ -523,11 +506,11 @@ export const getHostSummaryService = async (
   );
 
   const selectedDate = query.eventDateId
-    ? eventDates[0] ?? null
-    : ongoingEvent ??
+    ? (eventDates[0] ?? null)
+    : (ongoingEvent ??
       upcomingTodayEvent ??
       todaysEvents[todaysEvents.length - 1] ??
-      null;
+      null);
 
   if (query.eventDateId && !selectedDate) {
     throw new HostSummaryError(
@@ -540,14 +523,11 @@ export const getHostSummaryService = async (
   // STEP 6 - HOST PROFILE DETAILS
   // =====================================================
 
-  const timezone =
-    selectedDate?.timezone || DEFAULT_TIMEZONE;
+  const timezone = selectedDate?.timezone || DEFAULT_TIMEZONE;
 
-  const firstName =
-    host.fullName.trim().split(/\s+/)[0] || "Host";
+  const firstName = host.fullName.trim().split(/\s+/)[0] || "Host";
 
-  const isPrimaryHost =
-    selectedDate?.event.hostId === host.id;
+  const isPrimaryHost = selectedDate?.event.hostId === host.id;
 
   const role = selectedDate
     ? isPrimaryHost
@@ -577,38 +557,22 @@ export const getHostSummaryService = async (
   if (selectedDate) {
     const event = selectedDate.event;
 
-    const isMultiDay =
-      event.eventDurationType ===
-      EventDurationType.MULTI_DAY;
+    const isMultiDay = event.eventDurationType === EventDurationType.MULTI_DAY;
 
-    const startDay = getLocalDayNumber(
-      selectedDate.startDateTime,
-      timezone,
-    );
+    const startDay = getLocalDayNumber(selectedDate.startDateTime, timezone);
 
     const endDay = getLocalDayNumber(
-      selectedDate.endDateTime ??
-        selectedDate.startDateTime,
+      selectedDate.endDateTime ?? selectedDate.startDateTime,
       timezone,
     );
 
-    const today = getLocalDayNumber(
-      now,
-      timezone,
-    );
+    const today = getLocalDayNumber(now, timezone);
 
     const totalDays = isMultiDay
-      ? Math.max(
-          event.tripDetails?.totalDays ??
-            endDay - startDay + 1,
-          1,
-        )
+      ? Math.max(event.tripDetails?.totalDays ?? endDay - startDay + 1, 1)
       : 1;
 
-    const currentDay = Math.min(
-      Math.max(today - startDay + 1, 1),
-      totalDays,
-    );
+    const currentDay = Math.min(Math.max(today - startDay + 1, 1), totalDays);
 
     const isToday = isEventToday(selectedDate);
 
@@ -616,44 +580,32 @@ export const getHostSummaryService = async (
     // STEP 8 - BOARDING TIME
     // =====================================================
 
-    const boardingDateTime =
-      selectedDate.gateOpensAt;
+    const boardingDateTime = selectedDate.gateOpensAt;
 
-    const boardingTime = formatTime(
-      boardingDateTime,
-      timezone,
-    );
+    const boardingTime = formatTime(boardingDateTime, timezone);
 
     // =====================================================
     // STEP 9 - LOCATION DETAILS
     // =====================================================
 
     const pickupPoint = isMultiDay
-      ? event.tripDetails?.pickupPoint ?? null
-      : event.venue?.venueName ?? null;
+      ? (event.tripDetails?.pickupPoint ?? null)
+      : (event.venue?.venueName ?? null);
 
     const exactPickupSpot = isMultiDay
-      ? event.tripDetails?.exactPickupSpot ?? null
-      : event.venue?.exactMeetingPoint ?? null;
+      ? (event.tripDetails?.exactPickupSpot ?? null)
+      : (event.venue?.exactMeetingPoint ?? null);
 
     const displayAddress =
-      [pickupPoint, exactPickupSpot]
-        .filter(Boolean)
-        .join(" · ") ||
-      (
-        isMultiDay
-          ? event.tripDetails?.pickupCity
-          : event.venue?.fullAddress
-      ) ||
+      [pickupPoint, exactPickupSpot].filter(Boolean).join(" · ") ||
+      (isMultiDay ? event.tripDetails?.pickupCity : event.venue?.fullAddress) ||
       null;
 
     // =====================================================
     // STEP 10 - BOARDING STATISTICS
     // =====================================================
 
-    const canViewBoarding =
-      host.canViewGuestList ||
-      host.canCheckInGuests;
+    const canViewBoarding = host.canViewGuestList || host.canCheckInGuests;
 
     const boarding = canViewBoarding
       ? await getBoardingSummary(selectedDate.id)
@@ -676,9 +628,7 @@ export const getHostSummaryService = async (
     const statusLabel = [
       dateLabel,
 
-      isMultiDay
-        ? `DAY ${currentDay} OF ${totalDays}`
-        : null,
+      isMultiDay ? `DAY ${currentDay} OF ${totalDays}` : null,
 
       boardingTime
         ? `${isMultiDay ? "BOARDING" : "GATES OPEN"} ${boardingTime}`
@@ -708,33 +658,29 @@ export const getHostSummaryService = async (
       currentDay,
       totalDays,
 
-      hostRole: isPrimaryHost
-        ? "PRIMARY_HOST"
-        : "CO_HOST",
+      hostRole: isPrimaryHost ? "PRIMARY_HOST" : "CO_HOST",
 
       boardingTime,
       boardingDateTime,
 
       location: {
-        pickupCity: isMultiDay
-          ? event.tripDetails?.pickupCity ?? null
-          : null,
+        pickupCity: isMultiDay ? (event.tripDetails?.pickupCity ?? null) : null,
 
         pickupPoint,
         exactPickupSpot,
         displayAddress,
 
         latitude: isMultiDay
-          ? event.tripDetails?.pickupLatitude ?? null
-          : event.venue?.latitude ?? null,
+          ? (event.tripDetails?.pickupLatitude ?? null)
+          : (event.venue?.latitude ?? null),
 
         longitude: isMultiDay
-          ? event.tripDetails?.pickupLongitude ?? null
-          : event.venue?.longitude ?? null,
+          ? (event.tripDetails?.pickupLongitude ?? null)
+          : (event.venue?.longitude ?? null),
 
         googleMapsLink: isMultiDay
-          ? event.tripDetails?.pickupMapsLink ?? null
-          : event.venue?.googleMapsLink ?? null,
+          ? (event.tripDetails?.pickupMapsLink ?? null)
+          : (event.venue?.googleMapsLink ?? null),
       },
 
       statusLabel,
@@ -757,10 +703,7 @@ export const getHostSummaryService = async (
 
       photoUrl: host.photoUrl,
 
-      greeting: `${getGreeting(
-        now,
-        timezone,
-      )}, ${firstName} 👋`,
+      greeting: `${getGreeting(now, timezone)}, ${firstName} 👋`,
 
       role,
       roleLabel,
@@ -781,23 +724,17 @@ export const getHostSummaryService = async (
     todayEvent,
 
     permissions: {
-      canViewGuestList:
-        host.canViewGuestList,
+      canViewGuestList: host.canViewGuestList,
 
-      canCheckInGuests:
-        host.canCheckInGuests,
+      canCheckInGuests: host.canCheckInGuests,
 
-      canUpdateRunSheetProgress:
-        host.canUpdateRunSheetProgress,
+      canUpdateRunSheetProgress: host.canUpdateRunSheetProgress,
 
-      canViewRoomList:
-        host.canViewRoomList,
+      canViewRoomList: host.canViewRoomList,
 
-      canReportIncidentSOS:
-        host.canReportIncidentSOS,
+      canReportIncidentSOS: host.canReportIncidentSOS,
 
-      canMessageGuests:
-        host.canMessageGuests,
+      canMessageGuests: host.canMessageGuests,
     },
   };
 };
