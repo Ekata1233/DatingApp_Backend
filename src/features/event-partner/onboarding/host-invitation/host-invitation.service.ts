@@ -26,40 +26,60 @@ export const getHostInvitationsService = async (
 
   const hosts = await prisma.host.findMany({
     where: {
-      phoneNumber,
+  phoneNumber,
 
-      OR: [
-        {
-          status: HostStatus.INVITED,
-          onboardingStep: HostStep.INVITE_ACCEPTANCE,
-          onboardingCompleted: false,
-          invitationExpiresAt: { gt: now },
-          acceptedAt: null,
-        },
-        {
-          acceptedAt: { not: null },
-          status: {
-            in: [HostStatus.ONBOARDING, HostStatus.ACTIVE, HostStatus.PAUSED],
-          },
-        },
-      ],
+  OR: [
+    // ==========================================
+    // 1. PENDING VALID INVITATION
+    // ==========================================
+    {
+      status: HostStatus.INVITED,
+      onboardingStep: HostStep.INVITE_ACCEPTANCE,
+      onboardingCompleted: false,
+      invitationExpiresAt: { gt: now },
+      acceptedAt: null,
+    },
 
-      declinedAt: null,
+    // ==========================================
+    // 2. ACCEPTED - ONBOARDING IN PROGRESS
+    // ==========================================
+    {
+      acceptedAt: { not: null },
+      onboardingCompleted: false,
+      status: HostStatus.ONBOARDING,
+    },
 
-      removedAt: null,
-
-      business: {
-        status: BusinessStatus.ACTIVE,
-
-        onboardingCompleted: true,
-
-        partner: {
-          accountStatus: PartnerStatus.ACTIVE,
-
-          deletedAt: null,
-        },
+    // ==========================================
+    // 3. ONBOARDING COMPLETED HOST
+    // ==========================================
+    {
+      onboardingCompleted: true,
+      onboardingStep: HostStep.COMPLETED,
+      status: {
+        in: [
+          HostStatus.ACTIVE,
+          HostStatus.PAUSED,
+        ],
       },
     },
+  ],
+
+  declinedAt: null,
+
+  removedAt: null,
+
+  business: {
+    status: BusinessStatus.ACTIVE,
+
+    onboardingCompleted: true,
+
+    partner: {
+      accountStatus: PartnerStatus.ACTIVE,
+
+      deletedAt: null,
+    },
+  },
+},
 
     select: {
       id: true,

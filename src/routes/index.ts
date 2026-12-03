@@ -289,6 +289,7 @@ import checkInRoutes from "../features/event-partner/organizer-management/check-
 import organizerProfileRoutes from "../features/event-partner/organizer-management/profile-summary/organizer-profile.routes"
 import userEventReortRoutes from "../features/user/event-reports/eventReport.routes"
 import adminEventReportRoutes from "../features/admin/event-reports/adminEventReport.routes"
+import profileSummaryRoutes from "../features/event-partner/host-management/host-summary/hostSummary.route"
 
 
 router.use("/event-partner",partnerAuthRoutes,emailVerificationRoutes,organizerRoutes)
@@ -301,7 +302,7 @@ router.use("/event/hosts", hostOnboardingRoutes)
 router.use("/event/hosts/onboarding", scopedHostOnboardingRoutes);
 router.use("/event-partner", orgnizerPanVerificationRoutes , orgnizerGSTVerificationRoutes)
 
-router.use("/event-partner/host-management", hostEventRoutes)
+router.use("/event-partner/host-management", hostEventRoutes, profileSummaryRoutes)
 router.use("/event-partner",eventCategoryRoutes,eventsRoutes,partnerEventReviewRoutes)
 router.use("/event-partner",calculateRevenueRoutes)
 
