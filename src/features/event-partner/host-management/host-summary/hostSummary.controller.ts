@@ -1,4 +1,5 @@
-import { Request, Response } from "express";
+import type { Response } from "express";
+import type { PartnerRequest } from "../../../../types/partnerAuth.types";
 
 import {
   getHostSummaryService,
@@ -10,7 +11,7 @@ import {
 } from "./hostSummary.validation";
 
 export const getHostSummaryController = async (
-  req: Request,
+  req: PartnerRequest,
   res: Response,
 ) => {
   const startTime = Date.now();
