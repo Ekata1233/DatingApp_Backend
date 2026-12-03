@@ -740,401 +740,401 @@ const getRefundPolicy = (
 // 3. CANCEL EVENT BOOKING
 // ============================================
 
-export const cancelEventBookingService = async (
-  userId: string,
-  bookingId: string,
-  input: CancelEventBookingInput,
-) => {
-  const reason = input.reason.trim();
-
-  const comment = input.comment?.trim() || null;
-
-  // Serializable transaction with retries
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      return await prisma.$transaction(
-        async (tx) => {
-          // ==================================
-          // 1. FIND EXACT USER BOOKING
-          // ==================================
-
-          const booking =
-            await findEventBookingForCancellation(
-              tx,
-              bookingId,
-              userId,
-            );
-
-          if (!booking) {
-            throw new EventBookingError(
-              "Event booking not found",
-              404,
-            );
-          }
-
-          // ==================================
-          // 2. VALIDATE BOOKING STATUS
-          // ==================================
-
-          if (
-            booking.status !==
-            EventBookingStatus.CONFIRMED
-          ) {
-            throw new EventBookingError(
-              `Booking cannot be cancelled from status ${booking.status}`,
-              409,
-            );
-          }
-
-          if (!hasCompletedPayment(booking)) {
-            throw new EventBookingError(
-              "Booking payment is not verified",
-              409,
-            );
-          }
-
-          if (
-            booking.refundStatus !==
-            EventBookingRefundStatus.NOT_REQUESTED
-          ) {
-            throw new EventBookingError(
-              "Refund has already been requested or processed",
-              409,
-            );
-          }
-
-          // ==================================
-          // 3. VALIDATE TICKETS
-          // ==================================
-
-          if (
-            booking.tickets.length === 0 ||
-            booking.tickets.length !== booking.ticketCount
-          ) {
-            throw new EventBookingError(
-              "Invalid booking ticket count",
-              409,
-            );
-          }
-
-          const invalidTicket =
-            booking.tickets.some(
-              (ticket) =>
-                ticket.status !==
-                  EventTicketStatus.CONFIRMED ||
-                ticket.checkedInAt !== null ||
-                ticket.refundedAmount.gt(0),
-            );
-
-          if (invalidTicket) {
-            throw new EventBookingError(
-              "Used, cancelled or refunded tickets cannot be cancelled again",
-              409,
-            );
-          }
-
-          // ==================================
-          // 4. VALIDATE ACTUAL EVENT DATE
-          // ==================================
-
-          if (
-            booking.eventDate.eventId !==
-            booking.eventId
-          ) {
-            throw new EventBookingError(
-              "Booking event date mismatch",
-              409,
-            );
-          }
-
-          if (
-            booking.eventDate.status !==
-            EventDateStatus.SCHEDULED
-          ) {
-            throw new EventBookingError(
-              "Event date is not scheduled. Contact support for cancellation",
-              409,
-            );
-          }
-
-          const now = new Date();
-
-          const eventStartDateTime =
-            booking.eventDate.startDateTime;
-
-          if (eventStartDateTime <= now) {
-            throw new EventBookingError(
-              "Booking cannot be cancelled after the event has started",
-              409,
-            );
-          }
-
-          // ==================================
-          // 5. CALCULATE HOURS BEFORE EVENT
-          // ==================================
-
-          const hoursBeforeEvent =
-            (
-              eventStartDateTime.getTime() -
-              now.getTime()
-            ) /
-            (1000 * 60 * 60);
-
-          // ==================================
-          // 6. REFUND POLICY
-          // ==================================
+// export const cancelEventBookingService = async (
+//   userId: string,
+//   bookingId: string,
+//   input: CancelEventBookingInput,
+// ) => {
+//   const reason = input.reason.trim();
+
+//   const comment = input.comment?.trim() || null;
+
+//   // Serializable transaction with retries
+//   for (let attempt = 0; attempt < 3; attempt++) {
+//     try {
+//       return await prisma.$transaction(
+//         async (tx) => {
+//           // ==================================
+//           // 1. FIND EXACT USER BOOKING
+//           // ==================================
+
+//           const booking =
+//             await findEventBookingForCancellation(
+//               tx,
+//               bookingId,
+//               userId,
+//             );
+
+//           if (!booking) {
+//             throw new EventBookingError(
+//               "Event booking not found",
+//               404,
+//             );
+//           }
+
+//           // ==================================
+//           // 2. VALIDATE BOOKING STATUS
+//           // ==================================
+
+//           if (
+//             booking.status !==
+//             EventBookingStatus.CONFIRMED
+//           ) {
+//             throw new EventBookingError(
+//               `Booking cannot be cancelled from status ${booking.status}`,
+//               409,
+//             );
+//           }
+
+//           if (!hasCompletedPayment(booking)) {
+//             throw new EventBookingError(
+//               "Booking payment is not verified",
+//               409,
+//             );
+//           }
+
+//           if (
+//             booking.refundStatus !==
+//             EventBookingRefundStatus.NOT_REQUESTED
+//           ) {
+//             throw new EventBookingError(
+//               "Refund has already been requested or processed",
+//               409,
+//             );
+//           }
+
+//           // ==================================
+//           // 3. VALIDATE TICKETS
+//           // ==================================
+
+//           if (
+//             booking.tickets.length === 0 ||
+//             booking.tickets.length !== booking.ticketCount
+//           ) {
+//             throw new EventBookingError(
+//               "Invalid booking ticket count",
+//               409,
+//             );
+//           }
+
+//           const invalidTicket =
+//             booking.tickets.some(
+//               (ticket) =>
+//                 ticket.status !==
+//                   EventTicketStatus.CONFIRMED ||
+//                 ticket.checkedInAt !== null ||
+//                 ticket.refundedAmount.gt(0),
+//             );
+
+//           if (invalidTicket) {
+//             throw new EventBookingError(
+//               "Used, cancelled or refunded tickets cannot be cancelled again",
+//               409,
+//             );
+//           }
+
+//           // ==================================
+//           // 4. VALIDATE ACTUAL EVENT DATE
+//           // ==================================
+
+//           if (
+//             booking.eventDate.eventId !==
+//             booking.eventId
+//           ) {
+//             throw new EventBookingError(
+//               "Booking event date mismatch",
+//               409,
+//             );
+//           }
+
+//           if (
+//             booking.eventDate.status !==
+//             EventDateStatus.SCHEDULED
+//           ) {
+//             throw new EventBookingError(
+//               "Event date is not scheduled. Contact support for cancellation",
+//               409,
+//             );
+//           }
+
+//           const now = new Date();
+
+//           const eventStartDateTime =
+//             booking.eventDate.startDateTime;
+
+//           if (eventStartDateTime <= now) {
+//             throw new EventBookingError(
+//               "Booking cannot be cancelled after the event has started",
+//               409,
+//             );
+//           }
+
+//           // ==================================
+//           // 5. CALCULATE HOURS BEFORE EVENT
+//           // ==================================
+
+//           const hoursBeforeEvent =
+//             (
+//               eventStartDateTime.getTime() -
+//               now.getTime()
+//             ) /
+//             (1000 * 60 * 60);
+
+//           // ==================================
+//           // 6. REFUND POLICY
+//           // ==================================
 
-          const {
-            refundWindowHours,
-            refundPercentage,
-          } = getRefundPolicy(booking);
+//           const {
+//             refundWindowHours,
+//             refundPercentage,
+//           } = getRefundPolicy(booking);
 
-          const refundEligible =
-            hoursBeforeEvent >= refundWindowHours &&
-            refundPercentage > 0;
+//           const refundEligible =
+//             hoursBeforeEvent >= refundWindowHours &&
+//             refundPercentage > 0;
 
-          // ==================================
-          // 7. CALCULATE REFUND AMOUNT
-          // ==================================
+//           // ==================================
+//           // 7. CALCULATE REFUND AMOUNT
+//           // ==================================
 
-          const refundAmount = refundEligible
-            ? booking.paidAmount
-                .mul(refundPercentage)
-                .div(100)
-                .toDecimalPlaces(
-                  2,
-                  Prisma.Decimal.ROUND_HALF_UP,
-                )
-            : new Prisma.Decimal(0);
+//           const refundAmount = refundEligible
+//             ? booking.paidAmount
+//                 .mul(refundPercentage)
+//                 .div(100)
+//                 .toDecimalPlaces(
+//                   2,
+//                   Prisma.Decimal.ROUND_HALF_UP,
+//                 )
+//             : new Prisma.Decimal(0);
 
-          const requiresRefund =
-            refundAmount.gt(0);
+//           const requiresRefund =
+//             refundAmount.gt(0);
 
-          const refundReason = requiresRefund
-            ? `Cancellation qualifies for a ${refundPercentage}% refund under the ${refundWindowHours}-hour policy.`
-            : "Cancellation does not qualify for a refund under the applicable policy.";
+//           const refundReason = requiresRefund
+//             ? `Cancellation qualifies for a ${refundPercentage}% refund under the ${refundWindowHours}-hour policy.`
+//             : "Cancellation does not qualify for a refund under the applicable policy.";
 
-          // ==================================
-          // 8. SET NEW STATUS
-          // ==================================
+//           // ==================================
+//           // 8. SET NEW STATUS
+//           // ==================================
 
-          const bookingStatus = requiresRefund
-            ? EventBookingStatus.REFUND_PENDING
-            : EventBookingStatus.CANCELLED;
+//           const bookingStatus = requiresRefund
+//             ? EventBookingStatus.REFUND_PENDING
+//             : EventBookingStatus.CANCELLED;
 
-          const refundStatus = requiresRefund
-            ? EventBookingRefundStatus.REQUESTED
-            : EventBookingRefundStatus.NOT_REQUESTED;
+//           const refundStatus = requiresRefund
+//             ? EventBookingRefundStatus.REQUESTED
+//             : EventBookingRefundStatus.NOT_REQUESTED;
 
-          // ==================================
-          // 9. UPDATE BOOKING + TICKETS
-          // ==================================
+//           // ==================================
+//           // 9. UPDATE BOOKING + TICKETS
+//           // ==================================
 
-          const updatedBooking =
-            await cancelEventBookingRepository(
-              tx,
-              bookingId,
-              userId,
-              {
-                status: bookingStatus,
+//           const updatedBooking =
+//             await cancelEventBookingRepository(
+//               tx,
+//               bookingId,
+//               userId,
+//               {
+//                 status: bookingStatus,
 
-                cancellationReason: reason,
+//                 cancellationReason: reason,
 
-                cancellationComment: comment,
+//                 cancellationComment: comment,
 
-                cancelledAt: now,
+//                 cancelledAt: now,
 
-                refundEligible,
+//                 refundEligible,
 
-                refundAmount,
+//                 refundAmount,
 
-                refundReason,
+//                 refundReason,
 
-                refundStatus,
+//                 refundStatus,
 
-                refundRequestedAt: requiresRefund
-                  ? now
-                  : null,
-              },
-              reason,
-              now,
-            );
+//                 refundRequestedAt: requiresRefund
+//                   ? now
+//                   : null,
+//               },
+//               reason,
+//               now,
+//             );
 
-          // ==================================
-          // 10. SAVE BOOKING HISTORY
-          // ==================================
+//           // ==================================
+//           // 10. SAVE BOOKING HISTORY
+//           // ==================================
 
-          await tx.eventBookingHistory.create({
-            data: {
-              bookingId,
+//           await tx.eventBookingHistory.create({
+//             data: {
+//               bookingId,
 
-              action: "BOOKING_CANCELLED",
+//               action: "BOOKING_CANCELLED",
 
-              previousStatus: booking.status,
+//               previousStatus: booking.status,
 
-              newStatus: bookingStatus,
+//               newStatus: bookingStatus,
 
-              actorType: "USER",
+//               actorType: "USER",
 
-              actorId: userId,
+//               actorId: userId,
 
-              reason,
+//               reason,
 
-              description: comment,
+//               description: comment,
 
-              previousData: {
-                status: booking.status,
+//               previousData: {
+//                 status: booking.status,
 
-                paymentStatus: booking.paymentStatus,
+//                 paymentStatus: booking.paymentStatus,
 
-                refundStatus: booking.refundStatus,
-              },
+//                 refundStatus: booking.refundStatus,
+//               },
 
-              newData: {
-                status: bookingStatus,
+//               newData: {
+//                 status: bookingStatus,
 
-                paymentStatus:
-                  updatedBooking.paymentStatus,
+//                 paymentStatus:
+//                   updatedBooking.paymentStatus,
 
-                refundStatus,
+//                 refundStatus,
 
-                refundAmount: refundAmount.toString(),
+//                 refundAmount: refundAmount.toString(),
 
-                cancelledAt: now.toISOString(),
-              },
+//                 cancelledAt: now.toISOString(),
+//               },
 
-              metadata: {
-                eventId: booking.eventId,
+//               metadata: {
+//                 eventId: booking.eventId,
 
-                eventDateId: booking.eventDateId,
+//                 eventDateId: booking.eventDateId,
 
-                refundWindowHours,
+//                 refundWindowHours,
 
-                refundPercentage,
+//                 refundPercentage,
 
-                hoursBeforeEvent,
-              },
-            },
-          });
+//                 hoursBeforeEvent,
+//               },
+//             },
+//           });
 
-          // ==================================
-          // 11. RESPONSE
-          // ==================================
+//           // ==================================
+//           // 11. RESPONSE
+//           // ==================================
 
-          return {
-            bookingId: updatedBooking.id,
+//           return {
+//             bookingId: updatedBooking.id,
 
-            bookingNumber:
-              updatedBooking.bookingNumber,
+//             bookingNumber:
+//               updatedBooking.bookingNumber,
 
-            bookingStatus: updatedBooking.status,
+//             bookingStatus: updatedBooking.status,
 
-            paymentStatus:
-              updatedBooking.paymentStatus,
+//             paymentStatus:
+//               updatedBooking.paymentStatus,
 
-            refundStatus:
-              updatedBooking.refundStatus,
+//             refundStatus:
+//               updatedBooking.refundStatus,
 
-            cancelledAt:
-              updatedBooking.cancelledAt,
+//             cancelledAt:
+//               updatedBooking.cancelledAt,
 
-            cancellation: {
-              reason:
-                updatedBooking.cancellationReason,
+//             cancellation: {
+//               reason:
+//                 updatedBooking.cancellationReason,
 
-              comment:
-                updatedBooking.cancellationComment,
-            },
+//               comment:
+//                 updatedBooking.cancellationComment,
+//             },
 
-            refund: {
-              eligible:
-                updatedBooking.refundEligible,
+//             refund: {
+//               eligible:
+//                 updatedBooking.refundEligible,
 
-              status:
-                updatedBooking.refundStatus,
+//               status:
+//                 updatedBooking.refundStatus,
 
-              displayStatus: requiresRefund
-                ? "REFUND_PENDING"
-                : "NOT_ELIGIBLE",
+//               displayStatus: requiresRefund
+//                 ? "REFUND_PENDING"
+//                 : "NOT_ELIGIBLE",
 
-              amount: Number(refundAmount),
+//               amount: Number(refundAmount),
 
-              policyHours: refundWindowHours,
+//               policyHours: refundWindowHours,
 
-              refundPercentage,
+//               refundPercentage,
 
-              hoursBeforeEvent: Number(
-                hoursBeforeEvent.toFixed(2),
-              ),
+//               hoursBeforeEvent: Number(
+//                 hoursBeforeEvent.toFixed(2),
+//               ),
 
-              reason:
-                updatedBooking.refundReason,
+//               reason:
+//                 updatedBooking.refundReason,
 
-              requestedAt:
-                updatedBooking.refundRequestedAt,
-            },
+//               requestedAt:
+//                 updatedBooking.refundRequestedAt,
+//             },
 
-            event: {
-              id: updatedBooking.event.id,
+//             event: {
+//               id: updatedBooking.event.id,
 
-              title: updatedBooking.event.title,
+//               title: updatedBooking.event.title,
 
-              eventDateId:
-                updatedBooking.eventDateId,
+//               eventDateId:
+//                 updatedBooking.eventDateId,
 
-              startDateTime:
-                updatedBooking.eventDate.startDateTime,
+//               startDateTime:
+//                 updatedBooking.eventDate.startDateTime,
 
-              endDateTime:
-                updatedBooking.eventDate.endDateTime,
+//               endDateTime:
+//                 updatedBooking.eventDate.endDateTime,
 
-              timezone:
-                updatedBooking.eventDate.timezone,
+//               timezone:
+//                 updatedBooking.eventDate.timezone,
 
-              reactivationId:
-                updatedBooking.eventDate.reactivationId,
-            },
+//               reactivationId:
+//                 updatedBooking.eventDate.reactivationId,
+//             },
 
-            tickets: updatedBooking.tickets.map(
-              (ticket) => ({
-                id: ticket.id,
+//             tickets: updatedBooking.tickets.map(
+//               (ticket) => ({
+//                 id: ticket.id,
 
-                ticketId: ticket.ticketId,
+//                 ticketId: ticket.ticketId,
 
-                ticketType: ticket.ticketType,
+//                 ticketType: ticket.ticketType,
 
-                status: ticket.status,
+//                 status: ticket.status,
 
-                cancelledAt: ticket.cancelledAt,
-              }),
-            ),
-          };
-        },
-        {
-          isolationLevel:
-            Prisma.TransactionIsolationLevel.Serializable,
+//                 cancelledAt: ticket.cancelledAt,
+//               }),
+//             ),
+//           };
+//         },
+//         {
+//           isolationLevel:
+//             Prisma.TransactionIsolationLevel.Serializable,
 
-          maxWait: 5000,
+//           maxWait: 5000,
 
-          timeout: 15000,
-        },
-      );
-    } catch (error) {
-      if (
-        error instanceof
-          Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2034" &&
-        attempt < 2
-      ) {
-        continue;
-      }
+//           timeout: 15000,
+//         },
+//       );
+//     } catch (error) {
+//       if (
+//         error instanceof
+//           Prisma.PrismaClientKnownRequestError &&
+//         error.code === "P2034" &&
+//         attempt < 2
+//       ) {
+//         continue;
+//       }
 
-      throw error;
-    }
-  }
+//       throw error;
+//     }
+//   }
 
-  throw new EventBookingError(
-    "Booking cancellation retry exhausted",
-    409,
-  );
-};
+//   throw new EventBookingError(
+//     "Booking cancellation retry exhausted",
+//     409,
+//   );
+// };

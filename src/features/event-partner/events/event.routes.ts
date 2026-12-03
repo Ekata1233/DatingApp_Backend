@@ -16,12 +16,15 @@ import {
 
 import { partnerAuthMiddleware } from "../../../middleware/partnerAuth.middleware";
 import { requirePartnerRole } from "../../../middleware/partnerRole.middleware";
+import type { PartnerRequest } from "../../../types/partnerAuth.types";
 import { cancelReactivationController, completeReactivationController, createReactivationController, getAllReactivationsController, getReactivationByIdController, pauseReactivationController, publishReactivationController, resumeReactivationController, submitReactivationController, updateReactivationController } from "./event.reactivation.controller";
 import authMiddleware from "../../../middleware/auth.middleware";
 
 const router = Router();
 
-const organizerAccess = [partnerAuthMiddleware, requirePartnerRole("ORGANIZER")];
+const organizerRoleAccess = requirePartnerRole("ORGANIZER");
+const organizerAccess = [partnerAuthMiddleware, organizerRoleAccess];
+const hostRoleAccess = requirePartnerRole("HOST");
 
 // CREATE EVENT
 router.post(
@@ -47,7 +50,11 @@ router.get(
 // GET BY ID
 router.get(
   "/events/:eventId/get",
-  organizerAccess,
+  partnerAuthMiddleware,
+  (req: PartnerRequest, res, next) => {
+    const checkRole = req.partner?.role === "HOST" ? hostRoleAccess : organizerRoleAccess;
+    return checkRole(req, res, next);
+  },
   getEventByIdController
 );
 

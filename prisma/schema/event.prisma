@@ -543,55 +543,63 @@ model EventReview {
 }
 
 model EventBooking {
-  id                  String                    @id @default(uuid()) @db.Uuid
-  userId              String                    @db.Uuid
-  eventId             String                    @db.Uuid
-  bookingNumber       String                    @unique @db.VarChar(50)
-  ticketCount         Int                       @default(1)
-  ticketAmount        Decimal                   @db.Decimal(10, 2)
-  platformFee         Decimal                   @default(0) @db.Decimal(10, 2)
-  gstAmount           Decimal                   @default(0) @db.Decimal(10, 2)
-  discountAmount      Decimal                   @default(0) @db.Decimal(10, 2)
-  couponCode          String?                   @db.VarChar(50)
-  totalAmount         Decimal                   @db.Decimal(10, 2)
-  paidAmount          Decimal                   @default(0) @db.Decimal(10, 2)
-  paymentStatus       EventBookingPaymentStatus @default(UNPAID)
-  status              EventBookingStatus        @default(PENDING)
-  paymentId           String?                   @unique @db.Uuid
-  bookingSource       EventBookingSource        @default(MOBILE_APP)
-  confirmedAt         DateTime?
-  expiresAt           DateTime?
-  expiredAt           DateTime?
-  completedAt         DateTime?
-  createdAt           DateTime                  @default(now())
-  updatedAt           DateTime                  @updatedAt
-  cancellationComment String?                   @db.VarChar(500)
-  cancellationReason  String?                   @db.VarChar(100)
-  cancelledAt         DateTime?
-  eventSnapshot       Json?
-  pricingSnapshot     Json?
-  policySnapshot      Json?
+  id                   String                    @id @default(uuid()) @db.Uuid
+  userId               String                    @db.Uuid
+  eventId              String                    @db.Uuid
+  bookingNumber        String                    @unique @db.VarChar(50)
+  ticketCount          Int                       @default(1)
+  ticketAmount         Decimal                   @db.Decimal(10, 2)
+  platformFee          Decimal                   @default(0) @db.Decimal(10, 2)
+  gstAmount            Decimal                   @default(0) @db.Decimal(10, 2)
+  discountAmount       Decimal                   @default(0) @db.Decimal(10, 2)
+  couponCode           String?                   @db.VarChar(50)
+  totalAmount          Decimal                   @db.Decimal(10, 2)
+  paidAmount           Decimal                   @default(0) @db.Decimal(10, 2)
+  paymentStatus        EventBookingPaymentStatus @default(UNPAID)
+  status               EventBookingStatus        @default(PENDING)
+  paymentId            String?                   @unique @db.Uuid
+  bookingSource        EventBookingSource        @default(MOBILE_APP)
+  confirmedAt          DateTime?
+  expiresAt            DateTime?
+  expiredAt            DateTime?
+  completedAt          DateTime?
+  createdAt            DateTime                  @default(now())
+  updatedAt            DateTime                  @updatedAt
+  cancellationComment  String?                   @db.VarChar(500)
+  cancellationReason   String?                   @db.VarChar(100)
+  // Cancellation refund details
+  refundMethod         EventRefundMethod?
+  refundPercentage     Decimal?                  @db.Decimal(5, 2)
+  cancellationCharge   Decimal?                  @db.Decimal(10, 2)
+  refundPayoutMethodId String?                   @db.Uuid
+  refundProcessedById  String?                   @db.Uuid
+  refundProcessedAt    DateTime?
+  refundAdminNote      String?                   @db.Text
+  cancelledAt          DateTime?
+  eventSnapshot        Json?
+  pricingSnapshot      Json?
+  policySnapshot       Json?
   // Terms acceptance
-  termsAcceptedAt     DateTime?
+  termsAcceptedAt      DateTime?
   // Duplicate booking prevention
-  idempotencyKey      String?                   @unique
-  refundAmount        Decimal?                  @db.Decimal(10, 2)
-  refundEligible      Boolean?
-  refundReason        String?
-  refundReferenceId   String?                   @db.VarChar(255)
-  refundRequestedAt   DateTime?
-  refundedAt          DateTime?
-  refundStatus        EventBookingRefundStatus  @default(NOT_REQUESTED)
-  event               Event                     @relation(fields: [eventId], references: [id])
-  payment             Payment?                  @relation(fields: [paymentId], references: [id])
-  user                User                      @relation(fields: [userId], references: [id])
-  eventDateId         String                    @db.Uuid
-  eventDate           EventDate                 @relation(fields: [eventDateId], references: [id], onDelete: Restrict)
-  tickets             EventBookingTicket[]
-  histories           EventBookingHistory[]
-  businessReviews     BusinessReview[]
-  reports             EventReport[]
-  waitlist            EventWaitlist?
+  idempotencyKey       String?                   @unique
+  refundAmount         Decimal?                  @db.Decimal(10, 2)
+  refundEligible       Boolean?
+  refundReason         String?
+  refundReferenceId    String?                   @db.VarChar(255)
+  refundRequestedAt    DateTime?
+  refundedAt           DateTime?
+  refundStatus         EventBookingRefundStatus  @default(NOT_REQUESTED)
+  event                Event                     @relation(fields: [eventId], references: [id])
+  payment              Payment?                  @relation(fields: [paymentId], references: [id])
+  user                 User                      @relation(fields: [userId], references: [id])
+  eventDateId          String                    @db.Uuid
+  eventDate            EventDate                 @relation(fields: [eventDateId], references: [id], onDelete: Restrict)
+  tickets              EventBookingTicket[]
+  histories            EventBookingHistory[]
+  businessReviews      BusinessReview[]
+  reports              EventReport[]
+  waitlist             EventWaitlist?
 
   @@index([userId])
   @@index([eventId])
@@ -601,6 +609,8 @@ model EventBooking {
   @@index([eventDateId, paymentStatus])
   @@index([status, expiresAt])
   @@index([createdAt])
+  @@index([refundMethod, refundStatus])
+  @@index([refundStatus, refundRequestedAt])
 }
 
 model EventBookingTicket {
@@ -1062,4 +1072,9 @@ enum EventBookingActorType {
   ADMIN
   SYSTEM
   PAYMENT_GATEWAY
+}
+
+enum EventRefundMethod {
+  WALLET
+  BANK_TRANSFER
 }

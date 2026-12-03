@@ -5,7 +5,6 @@ import {
   EventBookingError,
   getEventBookingPaymentSuccess,
   getUserEventBookingsService,
-  cancelEventBookingService,
 } from "./event.service";
 
 import {
@@ -135,43 +134,43 @@ export const getUserEventBookingsController =
 // 3. CANCEL EVENT BOOKING
 // ============================================
 
-export const cancelEventBookingController =
-  async (req: Request, res: Response) => {
-    try {
-      const userId = (req as any).user?.id;
+// export const cancelEventBookingController =
+//   async (req: Request, res: Response) => {
+//     try {
+//       const userId = (req as any).user?.id;
 
-      if (!userId) {
-        return res.status(401).json({
-          success: false,
-          message: "Unauthorized",
-        });
-      }
+//       if (!userId) {
+//         return res.status(401).json({
+//           success: false,
+//           message: "Unauthorized",
+//         });
+//       }
 
-      const bookingId = bookingIdSchema.parse(
-        req.params.bookingId,
-      );
+//       const bookingId = bookingIdSchema.parse(
+//         req.params.bookingId,
+//       );
 
-      const input =
-        cancelEventBookingSchema.parse(req.body);
+//       const input =
+//         cancelEventBookingSchema.parse(req.body);
 
-      const data =
-        await cancelEventBookingService(
-          userId,
-          bookingId,
-          input,
-        );
+//       const data =
+//         await cancelEventBookingService(
+//           userId,
+//           bookingId,
+//           input,
+//         );
 
-      return res.status(200).json({
-        success: true,
+//       return res.status(200).json({
+//         success: true,
 
-        message:
-          data.refundStatus === "REQUESTED"
-            ? "Booking cancelled and refund requested successfully"
-            : "Booking cancelled successfully",
+//         message:
+//           data.refundStatus === "REQUESTED"
+//             ? "Booking cancelled and refund requested successfully"
+//             : "Booking cancelled successfully",
 
-        data,
-      });
-    } catch (error) {
-      return handleBookingError(res, error);
-    }
-  };
+//         data,
+//       });
+//     } catch (error) {
+//       return handleBookingError(res, error);
+//     }
+//   };

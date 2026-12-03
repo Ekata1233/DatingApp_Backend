@@ -3,6 +3,7 @@ import { NextFunction, Request, Response } from "express";
 import { Prisma } from "@prisma/client";
 
 import { ZodError } from "zod";
+import type { PartnerRequest } from "../../../types/partnerAuth.types";
 
 import {
   saveEventSchema,
@@ -581,15 +582,18 @@ export const getAllEventsController = async (req: Request, res: Response) => {
 // GET EVENT BY ID
 // ======================================================
 
-export const getEventByIdController = async (req: Request, res: Response) => {
+export const getEventByIdController = async (req: PartnerRequest, res: Response) => {
   const startTime = Date.now();
 
   console.log("\n[GET EVENT BY ID] Request received");
 
   try {
-    const organizer = getOrganizer(req);
-
-    console.log("[GET EVENT BY ID] Organizer authenticated");
+    const host = req.partner?.role === "HOST" ? req.partner : undefined;
+    const hostId = host?.hostId;
+    const businessId = host ? host.businessId : getOrganizer(req).businessId;
+    if (!businessId || (host && !hostId)) {
+      throw new EventServiceError("Host access required", 403);
+    }
 
     const eventId = eventIdSchema.parse(req.params.eventId);
 
@@ -597,7 +601,7 @@ export const getEventByIdController = async (req: Request, res: Response) => {
 
     console.log("[GET EVENT BY ID] Fetching event from database");
 
-    const event = await getEventByIdService(organizer.businessId, eventId);
+    const event = await getEventByIdService(businessId, eventId, hostId);
 
     console.log("[GET EVENT BY ID] Event fetched successfully:", {
       eventId: event.id,

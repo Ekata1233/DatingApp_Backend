@@ -109,13 +109,21 @@ export const eventDetailsInclude = {
 // Find event by organizer ownership
 export const findOwnedEvent = async (
   eventId: string,
-  businessId: string
+  businessId: string,
+  hostId?: string,
 ) => {
   return prisma.event.findFirst({
     where: {
       id: eventId,
       businessDetailsId: businessId,
       deletedAt: null,
+      ...(hostId && {
+        isDeleted: false,
+        OR: [
+          { hostId },
+          { hosts: { some: { hostId, status: "ACTIVE", removedAt: null } } },
+        ],
+      }),
     },
 
     include: eventDetailsInclude,

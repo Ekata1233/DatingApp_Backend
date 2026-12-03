@@ -6,7 +6,6 @@ import {
   EventFormat,
   EventServiceError,
   CancelEventInput,
-  
 } from "./event.types";
 
 import { syncPublishedReactivationLifecycle } from "./event.reactivation.lifecycle";
@@ -19,7 +18,17 @@ import {
   saveEventRelations,
 } from "./event.repository";
 import { prisma } from "../../../prisma/prismaClient";
-import { enrichEventDetails, getEventLikesSummary } from "./event.details.helper";
+import {
+  enrichEventDetails,
+  getEventLikesSummary,
+} from "./event.details.helper";
+import {
+  calculateEventPayout,
+  getPayoutRates,
+  payoutBookingSelect,
+  payoutBookingWhere,
+} from "./payout/eventPayout.service";
+import { EventPayoutServiceError } from "./payout/eventPayout.types";
 
 // Identify event format
 const getEventFormat = (
@@ -494,28 +503,24 @@ export const getAllEventsService = async (
     search,
   } = query;
 
-  // Event filters
+  // ==========================================
+  // 1. EVENT FILTERS
+  // ==========================================
+
   const where: Prisma.EventWhereInput = {
     businessDetailsId: businessId,
 
     isDeleted: false,
     deletedAt: null,
 
-    // Event duration filter
-    ...(eventDurationType
-      ? { eventDurationType }
-      : {}),
+    ...(eventDurationType ? { eventDurationType } : {}),
 
-    // Trip type filter
     ...(tripType ? { tripType } : {}),
 
-    // Category filter
     ...(categoryId ? { categoryId } : {}),
 
-    // Event status filter
     ...(status ? { status } : {}),
 
-    // Event date status filter
     ...(eventDateStatus
       ? {
           dates: {
@@ -526,12 +531,8 @@ export const getAllEventsService = async (
         }
       : {}),
 
-    // Event reactivation status filter
-    ...(eventReactiveStatus
-      ? { eventReactiveStatus }
-      : {}),
+    ...(eventReactiveStatus ? { eventReactiveStatus } : {}),
 
-    // Search filter
     ...(search
       ? {
           OR: [
@@ -558,7 +559,10 @@ export const getAllEventsService = async (
       : {}),
   };
 
-  // Pagination
+  // ==========================================
+  // 2. PAGINATION
+  // ==========================================
+
   const skip = (page - 1) * limit;
 
   const [events, total] = await prisma.$transaction([
@@ -568,27 +572,21 @@ export const getAllEventsService = async (
       skip,
       take: limit,
 
-      orderBy: [
-        { updatedAt: "desc" },
-        { id: "desc" },
-      ],
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
 
       select: {
         id: true,
         title: true,
         totalCapacity: true,
 
-        // Event status
         status: true,
 
-        // Venue photo
         venue: {
           select: {
             photoUrl: true,
           },
         },
 
-        // Event dates
         dates: {
           where: eventDateStatus
             ? {
@@ -596,10 +594,7 @@ export const getAllEventsService = async (
               }
             : {},
 
-          orderBy: [
-            { startDateTime: "asc" },
-            { id: "asc" },
-          ],
+          orderBy: [{ startDateTime: "asc" }, { id: "asc" }],
 
           take: 1,
 
@@ -619,39 +614,117 @@ export const getAllEventsService = async (
     }),
   ]);
 
-  // Format API response
+  // ==========================================
+  // 3. FETCH GLOBAL PAYOUT CONFIGURATION
+  // ==========================================
+
+  const globalAmount = await getPayoutRates();
+
+  if (!globalAmount) {
+    throw new EventPayoutServiceError(
+      503,
+      "Global amount configuration not found",
+    );
+  }
+
+  // ==========================================
+  // 4. COLLECT EVENT DATE IDS
+  // ==========================================
+
+  const eventDateIds = events.flatMap((event) =>
+    event.dates.map((date) => date.id),
+  );
+
+  // ==========================================
+  // 5. FETCH ALL ELIGIBLE BOOKINGS
+  // ==========================================
+
+  const bookings = eventDateIds.length
+    ? await prisma.eventBooking.findMany({
+        where: {
+          ...payoutBookingWhere,
+
+          eventId: {
+            in: events.map((event) => event.id),
+          },
+
+          eventDateId: {
+            in: eventDateIds,
+          },
+        },
+
+        select: {
+          ...payoutBookingSelect,
+
+          eventId: true,
+          eventDateId: true,
+        },
+      })
+    : [];
+
+  // ==========================================
+  // 6. GROUP BOOKINGS BY EVENT DATE
+  // ==========================================
+
+  const bookingsByEventDate = new Map<string, typeof bookings>();
+
+  for (const booking of bookings) {
+    if (!booking.eventDateId) {
+      continue;
+    }
+    const existingBookings = bookingsByEventDate.get(booking.eventDateId) ?? [];
+    existingBookings.push(booking);
+    bookingsByEventDate.set(booking.eventDateId, existingBookings);
+  }
+
+  // ==========================================
+  // 7. FORMAT API RESPONSE
+  // ==========================================
+
   const items = events.map((event) => {
     const eventDate = event.dates[0];
+    const timezone = eventDate?.timezone || "Asia/Kolkata";
+    const startDateTime = eventDate?.startDateTime ?? null;
+    const endDateTime = eventDate?.endDateTime ?? null;
 
-    const timezone =
-      eventDate?.timezone || "Asia/Kolkata";
+    // ========================================
+    // GET BOOKINGS FOR SELECTED EVENT DATE
+    // ========================================
 
-    const startDateTime =
-      eventDate?.startDateTime ?? null;
+    const eventBookings = eventDate
+      ? (bookingsByEventDate.get(eventDate.id) ?? [])
+      : [];
 
-    const endDateTime =
-      eventDate?.endDateTime ?? null;
+    // ========================================
+    // CALCULATE PAYOUT
+    // ========================================
+
+    const payout = eventBookings.length
+      ? calculateEventPayout(eventBookings, globalAmount).summary
+      : null;
 
     return {
       id: event.id,
-
       eventDateId: eventDate?.id ?? null,
-
       title: event.title,
-
-      photoUrl: event.venue?.photoUrl ?? null,
-
+      photoUrl: event.venue?.photoUrl ??null,
       totalCapacity: event.totalCapacity,
-
-      // Both statuses
+      // ======================================
+      // NEW FINANCIAL FIELDS
+      // ======================================
+      totalTicketsSold: payout?.ticketSales?.ticketCount ?? 0,
+      ticketSales: payout?.ticketSales?.amount ?? 0,
+      netPayout: payout?.youReceive?.amount ?? 0,
+      // ======================================
+      // EVENT STATUS
+      // ======================================
       status: event.status,
-
       eventDateStatus: eventDate?.status ?? null,
-
-      // Original date and time
+      // ======================================
+      // ORIGINAL DATE AND TIME
+      // ======================================
       startDateTime,
       endDateTime,
-
       // Formatted date
       date: startDateTime
         ? startDateTime.toLocaleDateString("en-IN", {
@@ -696,7 +769,10 @@ export const getAllEventsService = async (
     };
   });
 
-  // Final response
+  // ==========================================
+  // 8. FINAL RESPONSE
+  // ==========================================
+
   return {
     items,
 
@@ -722,31 +798,23 @@ export const getAllEventsService = async (
 export const getEventByIdService = async (
   businessId: string,
   eventId: string,
+  hostId?: string,
 ) => {
   // ====================================================
   // STEP 1 - FIND ORGANIZER EVENT
   // ====================================================
 
-  const event = await findOwnedEvent(
-    eventId,
-    businessId,
-  );
+  const event = await findOwnedEvent(eventId, businessId, hostId);
 
   if (!event) {
-    throw new EventServiceError(
-      "Event not found",
-      404,
-    );
+    throw new EventServiceError("Event not found", 404);
   }
 
   // ====================================================
   // STEP 2 - FETCH EVENT DETAILS AND LIKES
   // ====================================================
 
-  const [
-    eventDetails,
-    likeSummary,
-  ] = await Promise.all([
+  const [eventDetails, likeSummary] = await Promise.all([
     enrichEventDetails(event),
 
     getEventLikesSummary(event.id),
@@ -868,7 +936,6 @@ export const submitEventService = async (
 
           isDeleted: false,
           deletedAt: null,
-          
         },
       });
 
@@ -905,7 +972,6 @@ export const submitEventService = async (
 
           isDeleted: false,
           deletedAt: null,
-        
 
           status: {
             in: ["DRAFT", "REJECTED"],
@@ -964,7 +1030,6 @@ export const publishEventService = async (
           businessDetailsId: businessId,
           isDeleted: false,
 
-         
           deletedAt: null,
         },
 
@@ -1037,7 +1102,6 @@ export const publishEventService = async (
           businessDetailsId: businessId,
           isDeleted: false,
 
-         
           deletedAt: null,
           status: "APPROVED",
         },
@@ -1107,7 +1171,6 @@ export const pauseEventService = async (
           businessDetailsId: businessId,
           isDeleted: false,
 
-        
           deletedAt: null,
         },
         select: {
@@ -1141,7 +1204,6 @@ export const pauseEventService = async (
           businessDetailsId: businessId,
           isDeleted: false,
 
-          
           deletedAt: null,
           status: "PUBLISHED",
         },
@@ -1205,7 +1267,6 @@ export const completeEventService = async (
         where: {
           id: eventId,
           businessDetailsId: businessId,
-        
 
           isDeleted: false,
           deletedAt: null,
@@ -1311,7 +1372,6 @@ export const completeEventService = async (
             businessDetailsId: businessId,
             isDeleted: false,
 
-            
             deletedAt: null,
             status: {
               in: ["PUBLISHED", "PAUSED"],
@@ -1384,7 +1444,6 @@ export const expireEventsService = async () => {
         is: {
           isDeleted: false,
 
-          
           deletedAt: null,
           status: {
             in: ["PUBLISHED", "PAUSED"],
@@ -1427,7 +1486,6 @@ export const expireEventsService = async () => {
               id: eventId,
               isDeleted: false,
 
-            
               deletedAt: null,
               status: {
                 in: ["PUBLISHED", "PAUSED"],
@@ -1489,7 +1547,6 @@ export const expireEventsService = async () => {
                 id: eventId,
                 isDeleted: false,
 
-                
                 deletedAt: null,
                 status: {
                   in: ["PUBLISHED", "PAUSED"],
@@ -1553,10 +1610,7 @@ export const cancelEventService = async (
     async (tx) => {
       const now = new Date();
 
-      const {
-        eventDateId,
-        cancellationReason,
-      } = input;
+      const { eventDateId, cancellationReason } = input;
 
       // STEP 1 - Check event ownership
 
@@ -1577,27 +1631,18 @@ export const cancelEventService = async (
       });
 
       if (!event) {
-        throw new EventServiceError(
-          "Event not found",
-          404,
-        );
+        throw new EventServiceError("Event not found", 404);
       }
 
       // STEP 2 - Prevent duplicate cancellation
 
       if (event.status === "CANCELLED") {
-        throw new EventServiceError(
-          "Event is already cancelled",
-          409,
-        );
+        throw new EventServiceError("Event is already cancelled", 409);
       }
 
       // STEP 3 - Validate parent event status
 
-      if (
-        event.status !== "PUBLISHED" &&
-        event.status !== "PAUSED"
-      ) {
+      if (event.status !== "PUBLISHED" && event.status !== "PAUSED") {
         throw new EventServiceError(
           "Only published or paused events can be cancelled",
           409,
@@ -1614,10 +1659,7 @@ export const cancelEventService = async (
       });
 
       if (!eventDate) {
-        throw new EventServiceError(
-          "Event date not found",
-          404,
-        );
+        throw new EventServiceError("Event date not found", 404);
       }
 
       // STEP 5 - Only allow original event dates
@@ -1649,35 +1691,28 @@ export const cancelEventService = async (
 
       // STEP 8 - Validate event end time
 
-      if (
-        eventDate.endDateTime &&
-        eventDate.endDateTime <= now
-      ) {
-        throw new EventServiceError(
-          "Event end time has passed",
-          409,
-        );
+      if (eventDate.endDateTime && eventDate.endDateTime <= now) {
+        throw new EventServiceError("Event end time has passed", 409);
       }
 
       // STEP 9 - Check active bookings
 
-      const activeBookings =
-        await tx.eventBooking.count({
-          where: {
-            eventId,
-            eventDateId,
+      const activeBookings = await tx.eventBooking.count({
+        where: {
+          eventId,
+          eventDateId,
 
-            status: {
-              in: [
-                "PENDING",
-                "PAYMENT_PENDING",
-                "CONFIRMED",
-                "REFUND_PENDING",
-                "ATTENDED",
-              ],
-            },
+          status: {
+            in: [
+              "PENDING",
+              "PAYMENT_PENDING",
+              "CONFIRMED",
+              "REFUND_PENDING",
+              "ATTENDED",
+            ],
           },
-        });
+        },
+      });
 
       if (activeBookings > 0) {
         throw new EventServiceError(
@@ -1688,21 +1723,20 @@ export const cancelEventService = async (
 
       // STEP 10 - Cancel selected event date
 
-      const updatedDate =
-        await tx.eventDate.updateMany({
-          where: {
-            id: eventDateId,
-            eventId,
-            reactivationId: null,
-            status: "SCHEDULED",
-          },
+      const updatedDate = await tx.eventDate.updateMany({
+        where: {
+          id: eventDateId,
+          eventId,
+          reactivationId: null,
+          status: "SCHEDULED",
+        },
 
-          data: {
-            status: "CANCELLED",
-            cancelledAt: now,
-            cancellationReason,
-          },
-        });
+        data: {
+          status: "CANCELLED",
+          cancelledAt: now,
+          cancellationReason,
+        },
+      });
 
       if (updatedDate.count !== 1) {
         throw new EventServiceError(
@@ -1713,83 +1747,66 @@ export const cancelEventService = async (
 
       // STEP 11 - Check remaining scheduled dates
 
-      const remainingDates =
-        await tx.eventDate.count({
-          where: {
-            eventId,
-            status: "SCHEDULED",
-          },
-        });
+      const remainingDates = await tx.eventDate.count({
+        where: {
+          eventId,
+          status: "SCHEDULED",
+        },
+      });
 
       // STEP 12 - Finalize parent event only
       // when no scheduled dates remain
 
       if (remainingDates === 0) {
-        const originalDates =
-          await tx.eventDate.findMany({
-            where: {
-              eventId,
-              reactivationId: null,
-            },
+        const originalDates = await tx.eventDate.findMany({
+          where: {
+            eventId,
+            reactivationId: null,
+          },
 
-            select: {
-              status: true,
-            },
-          });
+          select: {
+            status: true,
+          },
+        });
 
-        const hasCompletedDate =
-          originalDates.some(
-            (date) => date.status === "COMPLETED",
-          );
+        const hasCompletedDate = originalDates.some(
+          (date) => date.status === "COMPLETED",
+        );
 
-        const hasExpiredDate =
-          originalDates.some(
-            (date) => date.status === "EXPIRED",
-          );
+        const hasExpiredDate = originalDates.some(
+          (date) => date.status === "EXPIRED",
+        );
 
         // Calculate final parent status
 
-        const finalStatus =
-          hasCompletedDate
-            ? "COMPLETED"
-            : hasExpiredDate
-              ? "EXPIRED"
-              : "CANCELLED";
+        const finalStatus = hasCompletedDate
+          ? "COMPLETED"
+          : hasExpiredDate
+            ? "EXPIRED"
+            : "CANCELLED";
 
-        const updatedEvent =
-          await tx.event.updateMany({
-            where: {
-              id: eventId,
-              businessDetailsId: businessId,
-              isDeleted: false,
-              deletedAt: null,
-              status: event.status,
-            },
+        const updatedEvent = await tx.event.updateMany({
+          where: {
+            id: eventId,
+            businessDetailsId: businessId,
+            isDeleted: false,
+            deletedAt: null,
+            status: event.status,
+          },
 
-            data: {
-              status: finalStatus,
+          data: {
+            status: finalStatus,
 
-              cancelledAt:
-                finalStatus === "CANCELLED"
-                  ? now
-                  : null,
+            cancelledAt: finalStatus === "CANCELLED" ? now : null,
 
-              cancellationReason:
-                finalStatus === "CANCELLED"
-                  ? cancellationReason
-                  : null,
+            cancellationReason:
+              finalStatus === "CANCELLED" ? cancellationReason : null,
 
-              completedAt:
-                finalStatus === "COMPLETED"
-                  ? now
-                  : null,
+            completedAt: finalStatus === "COMPLETED" ? now : null,
 
-              expiredAt:
-                finalStatus === "EXPIRED"
-                  ? now
-                  : null,
-            },
-          });
+            expiredAt: finalStatus === "EXPIRED" ? now : null,
+          },
+        });
 
         if (updatedEvent.count !== 1) {
           throw new EventServiceError(
@@ -1801,30 +1818,29 @@ export const cancelEventService = async (
 
       // STEP 13 - Fetch updated event
 
-      const result =
-        await tx.event.findUniqueOrThrow({
-          where: {
-            id: eventId,
-          },
+      const result = await tx.event.findUniqueOrThrow({
+        where: {
+          id: eventId,
+        },
 
-          select: {
-            id: true,
-            title: true,
-            status: true,
-            eventReactiveStatus: true,
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          eventReactiveStatus: true,
 
-            cancelledAt: true,
-            cancellationReason: true,
+          cancelledAt: true,
+          cancellationReason: true,
 
-            pausedAt: true,
-            pauseReason: true,
+          pausedAt: true,
+          pauseReason: true,
 
-            completedAt: true,
-            expiredAt: true,
+          completedAt: true,
+          expiredAt: true,
 
-            updatedAt: true,
-          },
-        });
+          updatedAt: true,
+        },
+      });
 
       // STEP 14 - Return response
 
@@ -1837,16 +1853,14 @@ export const cancelEventService = async (
 
         eventDateCancelledAt: now,
 
-        eventDateCancellationReason:
-          cancellationReason,
+        eventDateCancellationReason: cancellationReason,
 
         remainingScheduledDates: remainingDates,
       };
     },
 
     {
-      isolationLevel:
-        Prisma.TransactionIsolationLevel.Serializable,
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
 
       maxWait: 5000,
 
@@ -1854,9 +1868,6 @@ export const cancelEventService = async (
     },
   );
 };
-
-
-
 
 // ======================================================
 // RESUME PAUSED EVENT SERVICE
@@ -1891,10 +1902,7 @@ export const resumeEventService = async (
       });
 
       if (!event) {
-        throw new EventServiceError(
-          "Event not found",
-          404,
-        );
+        throw new EventServiceError("Event not found", 404);
       }
 
       // ==========================================
@@ -1902,46 +1910,39 @@ export const resumeEventService = async (
       // ==========================================
 
       if (event.status === "PUBLISHED") {
-        throw new EventServiceError(
-          "Event is already published",
-          409,
-        );
+        throw new EventServiceError("Event is already published", 409);
       }
 
       if (event.status !== "PAUSED") {
-        throw new EventServiceError(
-          "Only paused events can be resumed",
-          409,
-        );
+        throw new EventServiceError("Only paused events can be resumed", 409);
       }
 
       // ==========================================
       // STEP 3 - CHECK ACTIVE EVENT DATES
       // ==========================================
 
-      const scheduledDates =
-        await tx.eventDate.count({
-          where: {
-            eventId,
+      const scheduledDates = await tx.eventDate.count({
+        where: {
+          eventId,
 
-            status: "SCHEDULED",
+          status: "SCHEDULED",
 
-            OR: [
-              {
-                endDateTime: {
-                  gt: now,
-                },
+          OR: [
+            {
+              endDateTime: {
+                gt: now,
               },
-              {
-                endDateTime: null,
+            },
+            {
+              endDateTime: null,
 
-                startDateTime: {
-                  gt: now,
-                },
+              startDateTime: {
+                gt: now,
               },
-            ],
-          },
-        });
+            },
+          ],
+        },
+      });
 
       if (scheduledDates === 0) {
         throw new EventServiceError(
@@ -1954,45 +1955,36 @@ export const resumeEventService = async (
       // STEP 4 - RESUME EVENT
       // ==========================================
 
-      const updatedEvent =
-        await tx.event.updateMany({
-          where: {
-            id: eventId,
+      const updatedEvent = await tx.event.updateMany({
+        where: {
+          id: eventId,
 
-            businessDetailsId: businessId,
+          businessDetailsId: businessId,
 
-            isDeleted: false,
+          isDeleted: false,
 
-            deletedAt: null,
+          deletedAt: null,
 
-            status: "PAUSED",
-          },
+          status: "PAUSED",
+        },
 
-          data: {
-  status: "PUBLISHED",
-  pausedAt: null,
-  pauseReason: null,
-  resumedAt: now,
-},
-        });
+        data: {
+          status: "PUBLISHED",
+          pausedAt: null,
+          pauseReason: null,
+          resumedAt: now,
+        },
+      });
 
       if (updatedEvent.count !== 1) {
-        throw new EventServiceError(
-          "Event status changed. Please retry.",
-          409,
-        );
+        throw new EventServiceError("Event status changed. Please retry.", 409);
       }
 
       // ==========================================
       // STEP 5 - SYNC REACTIVATION LIFECYCLE
       // ==========================================
 
-      await syncPublishedReactivationLifecycle(
-        tx,
-        eventId,
-        "PUBLISHED",
-        now,
-      );
+      await syncPublishedReactivationLifecycle(tx, eventId, "PUBLISHED", now);
 
       // ==========================================
       // STEP 6 - RETURN UPDATED EVENT
@@ -2015,7 +2007,7 @@ export const resumeEventService = async (
           pausedAt: true,
 
           pauseReason: true,
-resumedAt: true,
+          resumedAt: true,
           publishedAt: true,
 
           updatedAt: true,
@@ -2024,8 +2016,7 @@ resumedAt: true,
     },
 
     {
-      isolationLevel:
-        Prisma.TransactionIsolationLevel.Serializable,
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
 
       maxWait: 5000,
 

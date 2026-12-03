@@ -288,6 +288,8 @@ model EventCategory {
   label             String
   value             String
   eventDurationType EventDurationType
+  imageUrl          String?
+  description       String?
   icon              String?
   sortOrder         Int               @default(0)
   isActive          Boolean           @default(true)

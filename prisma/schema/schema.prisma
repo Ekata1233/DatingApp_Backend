@@ -2962,6 +2962,7 @@ enum TransactionSource {
   WALLET_COMPLIMENT
   WALLET_ROSE
   WALLET_DATE_PLAN
+  EVENT_CANCELLATION
 }
 
 enum MessageType {
