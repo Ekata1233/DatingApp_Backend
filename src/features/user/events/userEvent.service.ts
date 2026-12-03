@@ -327,10 +327,11 @@ export const getAllUserEventsService = async (
   const now = new Date();
 
   const {
-    type = "all",
-    page,
-    limit,
-  } = query;
+  type = "all",
+  eventDurationType,
+  page,
+  limit,
+} = query;
 
   // ==========================================
   // 1. RESOLVE USER MEMBERSHIP
@@ -365,14 +366,15 @@ export const getAllUserEventsService = async (
   // 2. FETCH EVENTS BASED ON TYPE
   // ==========================================
 
-  const { events, total } =
-    await findUserPublishedEvents(
-      membership.visibility,
-      page,
-      limit,
-      now,
-      type,
-    );
+const { events, total } =
+  await findUserPublishedEvents(
+    membership.visibility,
+    page,
+    limit,
+    now,
+    type,
+    eventDurationType,
+  );
 
   // ==========================================
   // 3. GET USER LIKED EVENTS
@@ -680,31 +682,37 @@ export const getAllUserEventsService = async (
   // 6. RETURN RESPONSE WITH PAGINATION
   // ==========================================
 
-  return {
-    isAuthenticated: !!userId,
+ // ==========================================
+// 6. RETURN RESPONSE WITH PAGINATION
+// ==========================================
 
-    packageType: membership.packageType,
+return {
+  isAuthenticated: !!userId,
 
-    visibility: membership.visibility,
+  packageType: membership.packageType,
 
-    type,
+  visibility: membership.visibility,
 
-    items,
+  type,
 
-    pagination: {
-      page,
+  eventDurationType: eventDurationType ?? null,
 
-      limit,
+  items,
 
-      total,
+  pagination: {
+    page,
 
-      totalPages: Math.ceil(total / limit),
+    limit,
 
-      hasNextPage: page * limit < total,
+    total,
 
-      hasPreviousPage: page > 1,
-    },
-  };
+    totalPages: Math.ceil(total / limit),
+
+    hasNextPage: page * limit < total,
+
+    hasPreviousPage: page > 1,
+  },
+};
 };
  // ======================================================
 // GET PUBLISHED USER EVENT DETAILS BY ID

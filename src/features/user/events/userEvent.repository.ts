@@ -5,6 +5,7 @@ import {
   EventDateStatus,
   EventStatus,
   EventPhotoType,
+  EventDurationType,
 } from "@prisma/client";
 
 import { prisma } from "../../../prisma/prismaClient";
@@ -365,6 +366,7 @@ export const findUserPublishedEvents = async (
   limit: number,
   now: Date,
   type: UserEventListType = "all",
+  eventDurationType?: EventDurationType,
 ) => {
   const skip = (page - 1) * limit;
 
@@ -397,19 +399,33 @@ export const findUserPublishedEvents = async (
   // 3. COMMON EVENT FILTER
   // ==========================================
 
-  const where: Prisma.EventWhereInput = {
-    status: EventStatus.PUBLISHED,
+ // ==========================================
+// 3. COMMON EVENT FILTER
+// ==========================================
 
-    isDeleted: false,
+const where: Prisma.EventWhereInput = {
+  status: EventStatus.PUBLISHED,
 
-    deletedAt: null,
+  isDeleted: false,
 
-    visibility,
+  deletedAt: null,
 
-    dates: {
-      some: dateWhere,
-    },
-  };
+  visibility,
+
+  // SINGLE DAY / MULTI DAY FILTER
+
+  ...(eventDurationType
+    ? {
+        eventDurationType,
+      }
+    : {}),
+
+  // UPCOMING EVENT DATES
+
+  dates: {
+    some: dateWhere,
+  },
+};
 
   // ==========================================
   // 4. DEFAULT SORTING

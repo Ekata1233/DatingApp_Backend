@@ -1,9 +1,19 @@
+import { EventDurationType } from "@prisma/client";
 import { z } from "zod";
 
 export const getUserEventsQuerySchema = z.object({
   type: z
-    .enum(["all", "trending", "popular", "weekend"])
+    .enum([
+      "all",
+      "trending",
+      "popular",
+      "weekend",
+    ])
     .default("all"),
+
+  eventDurationType: z
+    .nativeEnum(EventDurationType)
+    .optional(),
 
   page: z.coerce
     .number()
@@ -19,12 +29,9 @@ export const getUserEventsQuerySchema = z.object({
     .default(20),
 });
 
-export type GetUserEventsQuery = z.infer<
+export type UserEventListType = z.infer<
   typeof getUserEventsQuerySchema
->;
-
-export type UserEventListType =
-  GetUserEventsQuery["type"];
+>["type"];
 
 
   // ======================================================
