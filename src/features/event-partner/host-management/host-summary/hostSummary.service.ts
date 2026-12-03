@@ -121,14 +121,9 @@ const formatTime = (date: Date | null, timezone: string): string | null => {
 // GET BOARDING SUMMARY
 // =====================================================
 
-const getBoardingSummary = async (
-  eventDateId: string,
-): Promise<HostBoardingSummary> => {
-  // =====================================================
-  // STEP 1 - ELIGIBLE BOOKED GUESTS
-  // =====================================================
-
-  const guestWhere: Prisma.EventBookingGuestWhereInput = {
+const getBookedGuestWhere = (
+  eventScope: Pick<Prisma.EventBookingWhereInput, "eventDateId" | "eventDate">,
+): Prisma.EventBookingGuestWhereInput => ({
     bookingTicket: {
       status: {
         in: [
@@ -141,7 +136,7 @@ const getBoardingSummary = async (
       },
 
       booking: {
-        eventDateId,
+        ...eventScope,
 
         paymentStatus: EventBookingPaymentStatus.PAID,
 
@@ -155,7 +150,12 @@ const getBoardingSummary = async (
         },
       },
     },
-  };
+});
+
+const getBoardingSummary = async (
+  eventDateId: string,
+): Promise<HostBoardingSummary> => {
+  const guestWhere = getBookedGuestWhere({ eventDateId });
 
   // =====================================================
   // STEP 2 - TOTAL GUESTS AND BOARDED GUESTS
@@ -321,12 +321,15 @@ export const getHostSummaryService = async (
   // STEP 2 - HOST EVENT ASSIGNMENT CONDITION
   // =====================================================
 
-  const assignedEventWhere: Prisma.EventWhereInput = {
+  const hostEventScope = {
     businessDetailsId: host.businessId,
 
     isDeleted: false,
     deletedAt: null,
+  } satisfies Prisma.EventWhereInput;
 
+  const assignedEventWhere: Prisma.EventWhereInput = {
+    ...hostEventScope,
     status: EventStatus.PUBLISHED,
 
     OR: [
@@ -470,7 +473,7 @@ export const getHostSummaryService = async (
   });
 
   // =====================================================
-  // STEP 5 - FIND TODAY'S EVENT
+  // STEP 5 - SELECT TODAY'S OR THE NEXT UPCOMING EVENT
   // =====================================================
 
   const isEventToday = (item: (typeof eventDates)[number]): boolean => {
@@ -510,6 +513,7 @@ export const getHostSummaryService = async (
     : (ongoingEvent ??
       upcomingTodayEvent ??
       todaysEvents[todaysEvents.length - 1] ??
+      eventDates.find((item) => item.startDateTime > now) ??
       null);
 
   if (query.eventDateId && !selectedDate) {
@@ -518,6 +522,80 @@ export const getHostSummaryService = async (
       404,
     );
   }
+
+  const completedEventWhere: Prisma.EventDateWhereInput = {
+    status: EventDateStatus.COMPLETED,
+    event: {
+      ...hostEventScope,
+      OR: [
+        { hostId: host.id },
+        {
+          hosts: {
+            some: {
+              hostId: host.id,
+              status: { in: [EventHostStatus.ACTIVE, EventHostStatus.COMPLETED] },
+              removedAt: null,
+            },
+          },
+        },
+      ],
+    },
+  };
+  const canViewBoarding = host.canViewGuestList || host.canCheckInGuests;
+  const bookedGuestWhere = getBookedGuestWhere({ eventDate: completedEventWhere });
+  // Use the dashboard's India calendar month, which has a fixed UTC offset.
+  const indiaOffsetMs = 330 * 60 * 1000;
+  const localNow = new Date(now.getTime() + indiaOffsetMs);
+  const year = localNow.getUTCFullYear();
+  const month = localNow.getUTCMonth();
+  const thisMonth = {
+    gte: new Date(Date.UTC(year, month, 1) - indiaOffsetMs),
+    lt: new Date(Date.UTC(year, month + 1, 1) - indiaOffsetMs),
+  };
+  const [eventsHosted, lastHostedDate, guestsCheckedIn, totalGuestsBooked, completedEventDates, upcomingEventDates, eventsHostedThisMonth] = await Promise.all([
+    prisma.event.count({ where: { dates: { some: completedEventWhere } } }),
+    prisma.eventDate.findFirst({
+      where: completedEventWhere,
+      orderBy: [{ startDateTime: "desc" }, { id: "desc" }],
+      select: {
+        id: true,
+        eventId: true,
+        startDateTime: true,
+        timezone: true,
+        event: { select: { title: true } },
+      },
+    }),
+    canViewBoarding
+      ? prisma.eventBookingGuest.count({
+          where: {
+            ...bookedGuestWhere,
+            checkedInAt: { not: null },
+          },
+        })
+      : null,
+    canViewBoarding ? prisma.eventBookingGuest.count({ where: bookedGuestWhere }) : null,
+    prisma.eventDate.count({ where: completedEventWhere }),
+    prisma.eventDate.count({
+      where: {
+        status: EventDateStatus.SCHEDULED,
+        startDateTime: { gt: now },
+        event: assignedEventWhere,
+      },
+    }),
+    prisma.event.count({
+      where: {
+        dates: {
+          some: {
+            ...completedEventWhere,
+            OR: [
+              { completedAt: thisMonth },
+              { completedAt: null, startDateTime: thisMonth },
+            ],
+          },
+        },
+      },
+    }),
+  ]);
 
   // =====================================================
   // STEP 6 - HOST PROFILE DETAILS
@@ -604,8 +682,6 @@ export const getHostSummaryService = async (
     // =====================================================
     // STEP 10 - BOARDING STATISTICS
     // =====================================================
-
-    const canViewBoarding = host.canViewGuestList || host.canCheckInGuests;
 
     const boarding = canViewBoarding
       ? await getBoardingSummary(selectedDate.id)
@@ -722,6 +798,27 @@ export const getHostSummaryService = async (
     },
 
     todayEvent,
+
+    stats: {
+      eventsHosted,
+      guestsCheckedIn,
+      completedEventDates,
+      upcomingEventDates,
+      totalGuestsBooked,
+      checkInRate: totalGuestsBooked && guestsCheckedIn !== null
+        ? Math.round((guestsCheckedIn / totalGuestsBooked) * 100)
+        : null,
+      eventsHostedThisMonth,
+      lastHostedEvent: lastHostedDate
+        ? {
+            eventId: lastHostedDate.eventId,
+            eventDateId: lastHostedDate.id,
+            title: lastHostedDate.event.title,
+            startDateTime: lastHostedDate.startDateTime,
+            timezone: lastHostedDate.timezone,
+          }
+        : null,
+    },
 
     permissions: {
       canViewGuestList: host.canViewGuestList,
