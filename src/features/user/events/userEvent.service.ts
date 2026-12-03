@@ -804,6 +804,18 @@ export const getUserEventByIdService = async (
 
       businessDetailsId: true,
 
+      _count: {
+        select: { likes: true },
+      },
+
+      likes: userId
+        ? {
+            where: { userId },
+            select: { eventId: true },
+            take: 1,
+          }
+        : false,
+
       eventDurationType: true,
 
       tripType: true,
@@ -1458,6 +1470,8 @@ console.log("[WHO'S JOINING]", {
   const {
     businessDetails,
     tripDetails,
+    _count,
+    likes,
     ...eventDetails
   } = event;
 
@@ -1535,6 +1549,9 @@ console.log("[WHO'S JOINING]", {
     // ================================================
 
     ...eventDetails,
+
+    totalLikes: _count.likes,
+    isLiked: (likes?.length ?? 0) > 0,
 
     tripDetails: publicTripDetails,
 
