@@ -29,6 +29,17 @@ const adminEventListSelect = {
   trendingAt: true,
 
   title: true,
+  tagline: true,
+  visibility: true,
+
+  businessDetailsId: true,
+  businessDetails: {
+    select: { id: true, legalName: true, brandName: true, logoUrl: true },
+  },
+
+  averageRating: true,
+  totalReviews: true,
+  _count: { select: { likes: true, reports: true } },
 
   eventDurationType: true,
 
@@ -50,6 +61,18 @@ const adminEventListSelect = {
   host: {
     select: {
       id: true,
+      fullName: true,
+      photoUrl: true,
+    },
+  },
+
+  hosts: {
+    where: { status: "ACTIVE", removedAt: null },
+    orderBy: [{ assignedAt: "asc" }, { id: "asc" }],
+    select: {
+      hostId: true,
+      assignedAt: true,
+      host: { select: { fullName: true, photoUrl: true, status: true } },
     },
   },
 
@@ -65,6 +88,11 @@ const adminEventListSelect = {
     },
   },
 
+  organizerVenueId: true,
+  organizerVenue: {
+    select: { id: true, venueName: true, fullAddress: true, venueType: true, venueCapacity: true },
+  },
+
   // All event dates
   dates: {
     select: {
@@ -75,6 +103,14 @@ const adminEventListSelect = {
       isPrimary: true,
       isMoreDate: true,
       status: true,
+      gateOpensAt: true,
+      totalGuestCapacity: true,
+      bookingOpensAt: true,
+      bookingClosesAt: true,
+      isBookingEnabled: true,
+      cancelledAt: true,
+      cancellationReason: true,
+      reactivationId: true,
     },
 
     orderBy: {
@@ -137,6 +173,9 @@ const adminEventListSelect = {
 
   // Event status
   status: true,
+  eventReactiveStatus: true,
+  cancelledAt: true,
+  cancellationReason: true,
 
   submittedAt: true,
   approvedAt: true,
@@ -202,6 +241,14 @@ export const getAllAdminEventsService = async (
       trendingAt: event.trendingAt,
 
       title: event.title,
+      tagline: event.tagline,
+      visibility: event.visibility,
+      businessDetailsId: event.businessDetailsId,
+      organizer: event.businessDetails,
+      averageRating: Number(event.averageRating),
+      totalReviews: event.totalReviews,
+      totalLikes: event._count.likes,
+      totalReports: event._count.reports,
 
       eventDurationType: event.eventDurationType,
 
@@ -210,19 +257,24 @@ export const getAllAdminEventsService = async (
       category: event.category,
 
       // Host details
+      hostId: event.hostId,
       host: event.host
         ? {
             id: event.host.id,
-            photoUrl: event.hostPhotoUrl,
+            fullName: event.host.fullName,
+            photoUrl: event.hostPhotoUrl ?? event.host.photoUrl,
             title: event.hostTitle,
             speciality: event.hostSpeciality,
           }
         : null,
+      assignedHosts: event.hosts,
 
       // Single-day venue
-      venueName: event.venue?.venueName ?? null,
+      organizerVenueId: event.organizerVenueId,
+      organizerVenue: event.organizerVenue,
+      venueName: event.venue?.venueName ?? event.organizerVenue?.venueName ?? null,
 
-      fullAddress: event.venue?.fullAddress ?? null,
+      fullAddress: event.venue?.fullAddress ?? event.organizerVenue?.fullAddress ?? null,
 
       // Multi-day destination
       destinationPlace:
@@ -262,6 +314,14 @@ export const getAllAdminEventsService = async (
         isMoreDate: date.isMoreDate,
 
         status: date.status,
+        gateOpensAt: date.gateOpensAt,
+        totalGuestCapacity: date.totalGuestCapacity,
+        bookingOpensAt: date.bookingOpensAt,
+        bookingClosesAt: date.bookingClosesAt,
+        isBookingEnabled: date.isBookingEnabled,
+        cancelledAt: date.cancelledAt,
+        cancellationReason: date.cancellationReason,
+        reactivationId: date.reactivationId,
       })),
 
       // Multi-day itinerary
@@ -319,6 +379,9 @@ export const getAllAdminEventsService = async (
 
       // Status
       status: event.status,
+      eventReactiveStatus: event.eventReactiveStatus,
+      cancelledAt: event.cancelledAt,
+      cancellationReason: event.cancellationReason,
 
       submittedAt: event.submittedAt,
 
