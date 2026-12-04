@@ -824,6 +824,17 @@ export const getUserEventByIdService = async (
           }
         : false,
 
+      bookings: userId
+        ? {
+            where: {
+              userId,
+              status: { in: ["CONFIRMED", "PARTIALLY_CANCELLED"] },
+            },
+            select: { id: true },
+            take: 1,
+          }
+        : false,
+
       eventDurationType: true,
 
       tripType: true,
@@ -1480,6 +1491,7 @@ console.log("[WHO'S JOINING]", {
     tripDetails,
     _count,
     likes,
+    bookings,
     ...eventDetails
   } = event;
 
@@ -1560,6 +1572,7 @@ console.log("[WHO'S JOINING]", {
 
     totalLikes: _count.likes,
     isLiked: (likes?.length ?? 0) > 0,
+    isTicketBooked: (bookings?.length ?? 0) > 0,
 
     tripDetails: publicTripDetails,
 
