@@ -1,20 +1,35 @@
 import { EventDurationType } from "@prisma/client";
 import { z } from "zod";
 
+
+
 export const getUserEventsQuerySchema = z.object({
-  type: z.enum(["all", "trending", "popular", "weekend"]).default("all"),
+  type: z
+    .enum(["all", "trending", "popular", "weekend"])
+    .default("all"),
 
   // Search
   search: z.string().trim().max(100).optional(),
 
+  // Category filter - NEW
+  categoryId: z
+    .string()
+    .uuid({
+      message: "Invalid category ID",
+    })
+    .optional(),
+
   // When filter
-  when: z.enum(["any", "weekend", "weekdays"]).default("any"),
+  when: z
+    .enum(["any", "weekend", "weekdays"])
+    .default("any"),
 
   // Budget filter
   budget: z
     .enum(["any", "under_1000", "1000_3000", "above_3000"])
     .default("any"),
 
+  // Event duration filter
   eventDurationType: z.nativeEnum(EventDurationType).optional(),
 
   // Sorting
@@ -22,6 +37,7 @@ export const getUserEventsQuerySchema = z.object({
     .enum(["recommended", "price_low_to_high", "price_high_to_low"])
     .default("recommended"),
 
+  // Pagination
   page: z.coerce.number().int().min(1).default(1),
 
   limit: z.coerce.number().int().min(1).max(100).default(20),
