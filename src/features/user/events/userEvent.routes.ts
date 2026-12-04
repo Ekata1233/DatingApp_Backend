@@ -24,11 +24,13 @@ router.get(
   optionalAuthMiddleware,
   getAllUserEventsController,
 );
+
 router.get(
   "/events/:eventId/get",
   optionalAuthMiddleware,
   getUserEventByIdController,
 );
+
 router.post(
   "/events/:eventId/checkout/calculate",
   authMiddleware,

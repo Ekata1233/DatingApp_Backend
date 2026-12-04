@@ -11,10 +11,11 @@ import {
 import { prisma } from "../../../prisma/prismaClient";
 
 import {
+  UserEventFilters,
   UserEventMembership,
   UserMembershipType,
 } from "./userEvent.types";
-import { getWeekendEndDate } from "./userEvent.utils";
+import { getEventStartingPrice, getWeekendEndDate, matchesEventBudget, matchesEventDay } from "./userEvent.utils";
 import { UserEventListType } from "./userEvent.validation";
 
 // ======================================================
@@ -367,8 +368,21 @@ export const findUserPublishedEvents = async (
   now: Date,
   type: UserEventListType = "all",
   eventDurationType?: EventDurationType,
+
+  filters: UserEventFilters = {
+    when: "any",
+    budget: "any",
+    sortBy: "recommended",
+  },
 ) => {
   const skip = (page - 1) * limit;
+
+  const {
+    search,
+    when,
+    budget,
+    sortBy,
+  } = filters;
 
   // ==========================================
   // 1. COMMON EVENT DATE FILTER
@@ -395,11 +409,8 @@ export const findUserPublishedEvents = async (
     };
   }
 
-  // ==========================================
-  // 3. COMMON EVENT FILTER
-  // ==========================================
 
- // ==========================================
+// ==========================================
 // 3. COMMON EVENT FILTER
 // ==========================================
 
@@ -426,6 +437,19 @@ const where: Prisma.EventWhereInput = {
     some: dateWhere,
   },
 };
+
+// ==========================================
+// SEARCH FILTER - EVENT TITLE ONLY
+// ==========================================
+
+const searchTerm = search?.trim();
+
+if (searchTerm) {
+  where.title = {
+    contains: searchTerm,
+    mode: "insensitive",
+  };
+}
 
   // ==========================================
   // 4. DEFAULT SORTING
@@ -703,6 +727,254 @@ const where: Prisma.EventWhereInput = {
       },
     },
   } satisfies Prisma.EventSelect;
+
+  // ==========================================
+// ADVANCED FILTERING AND PRICE SORTING
+// ==========================================
+
+const requiresAdvancedFiltering =
+  when !== "any" ||
+  budget !== "any" ||
+  sortBy !== "recommended";
+
+if (requiresAdvancedFiltering) {
+  return prisma.$transaction(async (tx) => {
+    // ======================================
+    // 1. FETCH LIGHTWEIGHT EVENT DATA
+    // ======================================
+
+    const candidates = await tx.event.findMany({
+      where,
+
+      orderBy,
+
+      select: {
+        id: true,
+
+        priceType: true,
+
+        menEntryPrice: true,
+        womenEntryPrice: true,
+        otherEntryPrice: true,
+        coupleEntryPrice: true,
+
+        menDiscountedPrice: true,
+        womenDiscountedPrice: true,
+        otherDiscountedPrice: true,
+        coupleDiscountedPrice: true,
+
+        menDiscountPercentage: true,
+        womenDiscountPercentage: true,
+        otherDiscountPercentage: true,
+        coupleDiscountPercentage: true,
+
+        dates: {
+          where: dateWhere,
+
+          orderBy: {
+            startDateTime: "asc",
+          },
+
+          select: {
+            id: true,
+            startDateTime: true,
+            timezone: true,
+          },
+        },
+      },
+    });
+
+    // ======================================
+    // 2. APPLY WHEN AND BUDGET FILTERS
+    // ======================================
+
+    const filteredEvents = candidates
+      .map((event) => {
+        const matchingDates = event.dates.filter(
+          (date) =>
+            matchesEventDay(
+              date.startDateTime,
+              date.timezone,
+              when,
+            ),
+        );
+
+        return {
+          id: event.id,
+
+          startingPrice:
+            getEventStartingPrice(event),
+
+          matchingDates,
+
+          nearestDate:
+            matchingDates[0]?.startDateTime ??
+            null,
+        };
+      })
+      .filter((event) => {
+        // Event must have a matching date
+
+        if (event.matchingDates.length === 0) {
+          return false;
+        }
+
+        // Event must match selected budget
+
+        return matchesEventBudget(
+          event.startingPrice,
+          budget,
+        );
+      });
+
+    // ======================================
+    // 3. RECOMMENDED WEEKEND SORTING
+    // ======================================
+
+    if (type === "weekend") {
+      filteredEvents.sort((a, b) => {
+        const dateA =
+          a.nearestDate?.getTime() ??
+          Number.MAX_SAFE_INTEGER;
+
+        const dateB =
+          b.nearestDate?.getTime() ??
+          Number.MAX_SAFE_INTEGER;
+
+        return (
+          dateA - dateB ||
+          a.id.localeCompare(b.id)
+        );
+      });
+    }
+
+    // ======================================
+    // 4. PRICE SORTING
+    // ======================================
+
+    if (sortBy !== "recommended") {
+      filteredEvents.sort((a, b) => {
+        // Events without prices appear last
+
+        if (
+          a.startingPrice === null &&
+          b.startingPrice === null
+        ) {
+          return 0;
+        }
+
+        if (a.startingPrice === null) {
+          return 1;
+        }
+
+        if (b.startingPrice === null) {
+          return -1;
+        }
+
+        if (sortBy === "price_low_to_high") {
+          return (
+            a.startingPrice - b.startingPrice
+          );
+        }
+
+        return (
+          b.startingPrice - a.startingPrice
+        );
+      });
+    }
+
+    // ======================================
+    // 5. CALCULATE TOTAL BEFORE PAGINATION
+    // ======================================
+
+    const total = filteredEvents.length;
+
+    // ======================================
+    // 6. APPLY PAGINATION
+    // ======================================
+
+    const paginatedEvents = filteredEvents.slice(
+      skip,
+      skip + limit,
+    );
+
+    const eventIds = paginatedEvents.map(
+      (event) => event.id,
+    );
+
+    if (eventIds.length === 0) {
+      return {
+        events: [],
+        total,
+      };
+    }
+
+    // ======================================
+    // 7. GET MATCHING EVENT DATE IDS
+    // ======================================
+
+    const matchingDateIds =
+      paginatedEvents.flatMap((event) =>
+        event.matchingDates.map(
+          (date) => date.id,
+        ),
+      );
+
+    // ======================================
+    // 8. FETCH FULL EVENT CARD DETAILS
+    // ======================================
+
+    const events = await tx.event.findMany({
+      where: {
+        ...where,
+
+        id: {
+          in: eventIds,
+        },
+      },
+
+      select: {
+        ...select,
+
+        dates: {
+          ...select.dates,
+
+          where: {
+            ...dateWhere,
+
+            id: {
+              in: matchingDateIds,
+            },
+          },
+        },
+      },
+    });
+
+    // ======================================
+    // 9. PRESERVE FILTERED SORT ORDER
+    // ======================================
+
+    const eventMap = new Map(
+      events.map((event) => [
+        event.id,
+        event,
+      ]),
+    );
+
+    const sortedEvents = eventIds.flatMap(
+      (eventId) => {
+        const event = eventMap.get(eventId);
+
+        return event ? [event] : [];
+      },
+    );
+
+    return {
+      events: sortedEvents,
+      total,
+    };
+  });
+}
 
   // ==========================================
   // 7. WEEKEND EVENTS - NEAREST DATE FIRST

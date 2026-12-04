@@ -47,8 +47,23 @@ export interface TicketInput {
 }
 export interface CalculateEventCheckoutInput {
   eventDateId: string;
-
   tickets: TicketInput[];
-
   couponCode?: string;
 }
+
+export type UserEventListType =
+  GetUserEventsQuery["type"];
+
+export type UserEventWhenFilter =
+  GetUserEventsQuery["when"];
+
+export type UserEventBudgetFilter =
+  GetUserEventsQuery["budget"];
+
+export type UserEventSortBy =
+  GetUserEventsQuery["sortBy"];
+
+export type UserEventFilters = Pick<
+  GetUserEventsQuery,
+  "search" | "when" | "budget" | "sortBy"
+>;
