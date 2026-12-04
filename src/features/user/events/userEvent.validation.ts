@@ -2,39 +2,36 @@ import { EventDurationType } from "@prisma/client";
 import { z } from "zod";
 
 export const getUserEventsQuerySchema = z.object({
-  type: z
-    .enum([
-      "all",
-      "trending",
-      "popular",
-      "weekend",
-    ])
-    .default("all"),
+  type: z.enum(["all", "trending", "popular", "weekend"]).default("all"),
 
-  eventDurationType: z
-    .nativeEnum(EventDurationType)
-    .optional(),
+  // Search
+  search: z.string().trim().max(100).optional(),
 
-  page: z.coerce
-    .number()
-    .int()
-    .min(1)
-    .default(1),
+  // When filter
+  when: z.enum(["any", "weekend", "weekdays"]).default("any"),
 
-  limit: z.coerce
-    .number()
-    .int()
-    .min(1)
-    .max(100)
-    .default(20),
+  // Budget filter
+  budget: z
+    .enum(["any", "under_1000", "1000_3000", "above_3000"])
+    .default("any"),
+
+  eventDurationType: z.nativeEnum(EventDurationType).optional(),
+
+  // Sorting
+  sortBy: z
+    .enum(["recommended", "price_low_to_high", "price_high_to_low"])
+    .default("recommended"),
+
+  page: z.coerce.number().int().min(1).default(1),
+
+  limit: z.coerce.number().int().min(1).max(100).default(20),
 });
 
 export type UserEventListType = z.infer<
   typeof getUserEventsQuerySchema
 >["type"];
 
-
-  // ======================================================
+// ======================================================
 // EVENT CHECKOUT VALIDATION
 // ======================================================
 
@@ -46,30 +43,22 @@ export const calculateEventCheckoutSchema = z
 
     tickets: z
       .array(
-        z.object({
-          ticketType: z.enum([
-            "MEN",
-            "WOMEN",
-            "OTHER",
-            "COUPLE",
-          ]),
+        z
+          .object({
+            ticketType: z.enum(["MEN", "WOMEN", "OTHER", "COUPLE"]),
 
-          quantity: z
-            .number()
-            .int()
-            .min(1, "Minimum one ticket is required")
-            .max(100),
-        }).strict(),
+            quantity: z
+              .number()
+              .int()
+              .min(1, "Minimum one ticket is required")
+              .max(100),
+          })
+          .strict(),
       )
       .min(1, "Tickets are required")
       .max(4),
 
-    couponCode: z
-      .string()
-      .trim()
-      .min(1)
-      .max(50)
-      .optional(),
+    couponCode: z.string().trim().min(1).max(50).optional(),
   })
   .strict()
   .superRefine((data, ctx) => {

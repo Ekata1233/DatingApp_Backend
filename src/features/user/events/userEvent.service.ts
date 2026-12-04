@@ -14,6 +14,7 @@ import {
 
 import { prisma } from "../../../prisma/prismaClient";
 import { getEventDateBookingSummary, getEventRatingAndReviews, getPublicEventHostDetails, getPublicRelatedEvents, getWhosJoining } from "../../event-partner/events/event.details.helper";
+import { getEventStartingPrice } from "./userEvent.utils";
 
 // ======================================================
 // CONVERT DECIMAL TO NUMBER
@@ -326,8 +327,12 @@ export const getAllUserEventsService = async (
 ) => {
   const now = new Date();
 
-  const {
+const {
   type = "all",
+  search,
+  when = "any",
+  budget = "any",
+  sortBy = "recommended",
   eventDurationType,
   page,
   limit,
@@ -362,9 +367,9 @@ export const getAllUserEventsService = async (
     limit,
   });
 
-  // ==========================================
-  // 2. FETCH EVENTS BASED ON TYPE
-  // ==========================================
+// ==========================================
+// 2. FETCH EVENTS BASED ON FILTERS
+// ==========================================
 
 const { events, total } =
   await findUserPublishedEvents(
@@ -374,6 +379,13 @@ const { events, total } =
     now,
     type,
     eventDurationType,
+
+    {
+      search,
+      when,
+      budget,
+      sortBy,
+    },
   );
 
   // ==========================================
@@ -543,7 +555,7 @@ const { events, total } =
       // ======================================
 
       priceType: event.priceType,
-
+startingPrice: getEventStartingPrice(event),
       // ======================================
       // CAPACITY
       // ======================================
@@ -682,7 +694,7 @@ const { events, total } =
   // 6. RETURN RESPONSE WITH PAGINATION
   // ==========================================
 
- // ==========================================
+// ==========================================
 // 6. RETURN RESPONSE WITH PAGINATION
 // ==========================================
 
@@ -695,7 +707,27 @@ return {
 
   type,
 
-  eventDurationType: eventDurationType ?? null,
+  eventDurationType:
+    eventDurationType ?? null,
+
+  // APPLIED FILTERS
+
+  filters: {
+    search: search ?? null,
+
+    when,
+
+    budget,
+
+    sortBy,
+
+    eventDurationType:
+      eventDurationType ?? null,
+  },
+
+  // TOTAL MATCHING RESULTS
+
+  resultCount: total,
 
   items,
 
@@ -831,6 +863,7 @@ export const getUserEventByIdService = async (
               status: { in: ["CONFIRMED", "PARTIALLY_CANCELLED"] },
             },
             select: { id: true },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
             take: 1,
           }
         : false,
@@ -1573,6 +1606,7 @@ console.log("[WHO'S JOINING]", {
     totalLikes: _count.likes,
     isLiked: (likes?.length ?? 0) > 0,
     isTicketBooked: (bookings?.length ?? 0) > 0,
+    bookingId: bookings?.[0]?.id ?? null,
 
     tripDetails: publicTripDetails,
 
