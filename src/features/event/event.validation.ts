@@ -1,4 +1,4 @@
-import { EventBookingStatus, EventRefundMethod } from "@prisma/client";
+import { EventBookingStatus, EventRefundMethod,  } from "@prisma/client";
 import { z } from "zod";
 
 export const bookingIdSchema = z.string().uuid();
