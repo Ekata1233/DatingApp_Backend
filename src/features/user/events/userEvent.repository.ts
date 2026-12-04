@@ -439,135 +439,17 @@ const where: Prisma.EventWhereInput = {
 };
 
 // ==========================================
-// SEARCH FILTER
+// SEARCH FILTER - EVENT TITLE ONLY
 // ==========================================
 
 const searchTerm = search?.trim();
 
 if (searchTerm) {
-  where.OR = [
-    // EVENT TITLE
-
-    {
-      title: {
-        contains: searchTerm,
-        mode: "insensitive",
-      },
-    },
-
-    // EVENT TAGLINE
-
-    {
-      tagline: {
-        contains: searchTerm,
-        mode: "insensitive",
-      },
-    },
-
-    // EVENT DESCRIPTION
-
-    {
-      about: {
-        contains: searchTerm,
-        mode: "insensitive",
-      },
-    },
-
-    // VENUE SEARCH
-
-    {
-      venue: {
-        is: {
-          OR: [
-            {
-              venueName: {
-                contains: searchTerm,
-                mode: "insensitive",
-              },
-            },
-            {
-              fullAddress: {
-                contains: searchTerm,
-                mode: "insensitive",
-              },
-            },
-            {
-              landmark: {
-                contains: searchTerm,
-                mode: "insensitive",
-              },
-            },
-          ],
-        },
-      },
-    },
-
-    // TRIP SEARCH
-
-    {
-      tripDetails: {
-        is: {
-          OR: [
-            {
-              pickupCity: {
-                contains: searchTerm,
-                mode: "insensitive",
-              },
-            },
-            {
-              pickupPoint: {
-                contains: searchTerm,
-                mode: "insensitive",
-              },
-            },
-            {
-              destinationPlace: {
-                contains: searchTerm,
-                mode: "insensitive",
-              },
-            },
-            {
-              destinationArea: {
-                contains: searchTerm,
-                mode: "insensitive",
-              },
-            },
-          ],
-        },
-      },
-    },
-
-    // TRIP PLACES SEARCH
-
-    {
-      tripDetails: {
-        is: {
-          places: {
-            some: {
-              name: {
-                contains: searchTerm,
-                mode: "insensitive",
-              },
-            },
-          },
-        },
-      },
-    },
-
-    // EXPERIENCE SEARCH
-
-    {
-      experience: {
-        some: {
-          title: {
-            contains: searchTerm,
-            mode: "insensitive",
-          },
-        },
-      },
-    },
-  ];
-};
+  where.title = {
+    contains: searchTerm,
+    mode: "insensitive",
+  };
+}
 
   // ==========================================
   // 4. DEFAULT SORTING
