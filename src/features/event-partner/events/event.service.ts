@@ -133,7 +133,11 @@ const couplePricingFields = [
 ] as const;
 
 // Validate fields based on event type
-const validateEventFields = (format: EventFormat, input: SaveEventInput) => {
+// Validate fields based on event type
+const validateEventFields = (
+  format: EventFormat,
+  input: SaveEventInput,
+) => {
   if (format === "SINGLE_DAY") {
     if (input.tripDetails != null) {
       throw new EventServiceError(
@@ -153,32 +157,42 @@ const validateEventFields = (format: EventFormat, input: SaveEventInput) => {
       );
     }
 
-    if (input.highlightsCaption != null || input.experienceSubtitle != null) {
+    if (
+      input.highlightsCaption != null ||
+      input.experienceSubtitle != null
+    ) {
       throw new EventServiceError(
         "Single-day highlight and experience fields are not allowed",
       );
     }
 
-    if (input.photos?.some((photo) => photo.photoType === "HIGHLIGHT")) {
+    if (
+      input.photos?.some(
+        (photo) => photo.photoType === "HIGHLIGHT",
+      )
+    ) {
       throw new EventServiceError(
         "HIGHLIGHT photos are not allowed for MULTI_DAY events",
       );
     }
   }
 
+  // Pricing validation
   if (format === "COUPLES_TRIP") {
-    if (input.priceType && input.priceType !== "PER_COUPLE") {
-      throw new EventServiceError("COUPLES_TRIP requires PER_COUPLE pricing");
-    }
+    // Removed mandatory PER_COUPLE pricing validation
 
     for (const field of individualPricingFields) {
       if (input[field] != null) {
-        throw new EventServiceError(`${field} is not allowed for COUPLES_TRIP`);
+        throw new EventServiceError(
+          `${field} is not allowed for COUPLES_TRIP`,
+        );
       }
     }
   } else {
     if (input.priceType && input.priceType !== "PER_PERSON") {
-      throw new EventServiceError("This event requires PER_PERSON pricing");
+      throw new EventServiceError(
+        "This event requires PER_PERSON pricing",
+      );
     }
 
     for (const field of couplePricingFields) {
