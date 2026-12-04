@@ -50,6 +50,8 @@ export const createEventCategoryService = async (
       value: data.value,
       eventDurationType: data.eventDurationType,
       icon: data.icon ?? null,
+      imageUrl: data.imageUrl ?? null,
+      description: data.description ?? null,
       sortOrder: data.sortOrder ?? 0,
       isActive: data.isActive ?? true,
     },

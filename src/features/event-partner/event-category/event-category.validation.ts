@@ -31,6 +31,8 @@ const isPlainObject = (
   );
 };
 
+const categoryTextFields = ["imageUrl", "description"] as const;
+
 const allowedFields = [
   "label",
   "value",
@@ -38,6 +40,7 @@ const allowedFields = [
   "icon",
   "sortOrder",
   "isActive",
+  ...categoryTextFields,
 ];
 
 export const validateCategoryInput = (
@@ -67,6 +70,15 @@ export const validateCategoryInput = (
   }
 
   const result: Record<string, unknown> = {};
+
+  for (const field of categoryTextFields) {
+    const value = body[field];
+    if (value === undefined) continue;
+    if (value !== null && typeof value !== "string") {
+      throw new CategoryValidationError(`${field} must be a string or null`);
+    }
+    result[field] = typeof value === "string" ? value.trim() : value;
+  }
 
   if (!isUpdate || body.label !== undefined) {
     if (

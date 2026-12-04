@@ -80,6 +80,20 @@ export interface HostSummaryResponse {
 
   todayEvent: HostSummaryEvent | null;
 
+  stats: {
+    eventsHosted: number;
+    guestsCheckedIn: number | null;
+    completedEventDates: number;
+    upcomingEventDates: number;
+    totalGuestsBooked: number | null;
+    checkInRate: number | null;
+    eventsHostedThisMonth: number;
+    lastHostedEvent: Pick<
+      HostSummaryEvent,
+      "eventId" | "eventDateId" | "title" | "startDateTime" | "timezone"
+    > | null;
+  };
+
   permissions: {
     canViewGuestList: boolean;
     canCheckInGuests: boolean;

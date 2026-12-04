@@ -34,7 +34,13 @@ const adminEventListSelect = {
 
   businessDetailsId: true,
   businessDetails: {
-    select: { id: true, legalName: true, brandName: true, logoUrl: true },
+    select: {
+      id: true,
+      legalName: true,
+      brandName: true,
+      logoUrl: true,
+      verifyId: { select: { city: true } },
+    },
   },
 
   averageRating: true,
@@ -228,8 +234,38 @@ export const getAllAdminEventsService = async (
     }),
   ]);
 
+  const bookings = events.length
+    ? await prisma.eventBooking.findMany({
+        where: {
+          eventId: { in: events.map((event) => event.id) },
+          status: { in: ["CONFIRMED", "PARTIALLY_CANCELLED", "COMPLETED", "ATTENDED"] },
+        },
+        select: {
+          eventId: true,
+          tickets: {
+            where: {
+              status: { in: ["CONFIRMED", "CHECKED_IN", "CHECKED_OUT", "ATTENDED", "NO_SHOW"] },
+            },
+            select: { ticketType: true },
+          },
+        },
+      })
+    : [];
+
+  const ticketCounts = new Map<string, { men: number; women: number; total: number }>();
+  for (const booking of bookings) {
+    const counts = ticketCounts.get(booking.eventId) ?? { men: 0, women: 0, total: 0 };
+    counts.total += booking.tickets.length;
+    for (const ticket of booking.tickets) {
+      if (ticket.ticketType === "MEN") counts.men++;
+      if (ticket.ticketType === "WOMEN") counts.women++;
+    }
+    ticketCounts.set(booking.eventId, counts);
+  }
+
   // Format response
   const items = events.map((event) => {
+    const business = event.businessDetails;
     const primaryDate =
       event.dates.find((date) => date.isPrimary) ??
       event.dates[0] ??
@@ -244,7 +280,16 @@ export const getAllAdminEventsService = async (
       tagline: event.tagline,
       visibility: event.visibility,
       businessDetailsId: event.businessDetailsId,
-      organizer: event.businessDetails,
+      organizer: business
+        ? {
+            id: business.id,
+            legalName: business.legalName,
+            brandName: business.brandName,
+            logoUrl: business.logoUrl,
+            city: business.verifyId?.city ?? null,
+          }
+        : null,
+      ticketsBooked: ticketCounts.get(event.id) ?? { men: 0, women: 0, total: 0 },
       averageRating: Number(event.averageRating),
       totalReviews: event.totalReviews,
       totalLikes: event._count.likes,
