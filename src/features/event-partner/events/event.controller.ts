@@ -615,10 +615,31 @@ export const getEventByIdController = async (req: PartnerRequest, res: Response)
       executionTime: `${Date.now() - startTime} ms`,
     });
 
+    const { _count, bookingSummary, ...eventDetails } = event;
+    let responseBookingSummary = null;
+
+    if (bookingSummary) {
+      const {
+        totalBookings,
+        totalBookedUsers,
+        totalBookedTickets,
+        totalBookedSeats,
+        ...summaryDetails
+      } = bookingSummary;
+
+      responseBookingSummary = {
+        ...summaryDetails,
+        totalBookedTicket: totalBookedTickets,
+      };
+    }
+
     return res.status(200).json({
       success: true,
       message: "Event details fetched successfully",
-      data: event,
+      data: {
+        ...eventDetails,
+        bookingSummary: responseBookingSummary,
+      },
     });
   } catch (error) {
     console.error("[GET EVENT BY ID] Failed:", error);
