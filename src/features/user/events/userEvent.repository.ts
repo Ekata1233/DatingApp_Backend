@@ -379,6 +379,7 @@ export const findUserPublishedEvents = async (
 
   const {
     search,
+    categoryId,
     when,
     budget,
     sortBy,
@@ -430,7 +431,13 @@ const where: Prisma.EventWhereInput = {
         eventDurationType,
       }
     : {}),
+  // CATEGORY FILTER 
 
+  ...(categoryId
+    ? {
+        categoryId,
+      }
+    : {}),
   // UPCOMING EVENT DATES
 
   dates: {

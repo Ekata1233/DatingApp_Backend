@@ -330,6 +330,7 @@ export const getAllUserEventsService = async (
 const {
   type = "all",
   search,
+    categoryId,
   when = "any",
   budget = "any",
   sortBy = "recommended",
@@ -382,6 +383,7 @@ const { events, total } =
 
     {
       search,
+      categoryId,
       when,
       budget,
       sortBy,
@@ -714,7 +716,7 @@ return {
 
   filters: {
     search: search ?? null,
-
+ categoryId: categoryId ?? null,
     when,
 
     budget,
