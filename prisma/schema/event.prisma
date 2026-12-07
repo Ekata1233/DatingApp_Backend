@@ -818,6 +818,18 @@ model EventReport {
   @@map("event_reports")
 }
 
+model EventAfter {
+  id                       String  @id @default("GLOBAL")
+  afterEventPrivacyMessage String? @db.Text
+  afterEventSteps          Json    @default("[]")
+  isActive                 Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("event_after")
+}
+
 enum EventReportReason {
   MISLEADING_INFORMATION
   FAKE_EVENT

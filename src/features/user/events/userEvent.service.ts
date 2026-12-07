@@ -2560,7 +2560,7 @@ export const calculateEventCheckoutWithTx = async (
 // ======================================================
 // Used by the existing user checkout controller.
 //
-// POST /api/user/events/:eventId/checkout/calculate
+// POST /api/user/events/:eventId/checkout-calculate
 //
 // Read-only transaction.
 // Does not create booking, payment or ticket records.
