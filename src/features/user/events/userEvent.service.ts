@@ -14,7 +14,7 @@ import {
 
 import { prisma } from "../../../prisma/prismaClient";
 import { getEventDateBookingSummary, getEventRatingAndReviews, getPublicEventHostDetails, getPublicRelatedEvents, getWhosJoining } from "../../event-partner/events/event.details.helper";
-import { getEventStartingPrice } from "./userEvent.utils";
+import { getEventStartingPrice, normalizeUserEventGender } from "./userEvent.utils";
 
 // ======================================================
 // CONVERT DECIMAL TO NUMBER
@@ -368,6 +368,36 @@ const {
     limit,
   });
 
+  // ==========================================
+// RESOLVE AUTHENTICATED USER GENDER
+// ==========================================
+
+const userProfile = userId
+  ? await prisma.user.findUnique({
+      where: {
+        id: userId,
+      },
+
+      select: {
+        gender: true,
+      },
+    })
+  : null;
+
+const userGender = normalizeUserEventGender(
+  userProfile?.gender,
+);
+
+console.log("[USER EVENTS] User gender:", {
+  isAuthenticated: !!userId,
+
+  userGender,
+
+  pricingMode: userGender
+    ? "GENDER_BASED"
+    : "ALL_TICKET_TYPES",
+});
+
 // ==========================================
 // 2. FETCH EVENTS BASED ON FILTERS
 // ==========================================
@@ -375,18 +405,29 @@ const {
 const { events, total } =
   await findUserPublishedEvents(
     membership.visibility,
+
     page,
+
     limit,
+
     now,
+
     type,
+
     eventDurationType,
 
     {
       search,
+
       categoryId,
+
       when,
+
       budget,
+
       sortBy,
+
+      userGender,
     },
   );
 
@@ -555,9 +596,12 @@ const { events, total } =
       // ======================================
       // PRICE TYPE
       // ======================================
+priceType: event.priceType,
 
-      priceType: event.priceType,
-startingPrice: getEventStartingPrice(event),
+startingPrice: getEventStartingPrice(
+  event,
+  userGender,
+),
       // ======================================
       // CAPACITY
       // ======================================

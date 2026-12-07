@@ -15,7 +15,13 @@ import {
   UserEventMembership,
   UserMembershipType,
 } from "./userEvent.types";
-import { getEventStartingPrice, getWeekendEndDate, matchesEventBudget, matchesEventDay } from "./userEvent.utils";
+import {
+  getEventStartingPrice,
+  getEventTicketPrices,
+  getWeekendEndDate,
+  matchesEventBudget,
+  matchesEventDay,
+} from "./userEvent.utils";
 import { UserEventListType } from "./userEvent.validation";
 
 // ======================================================
@@ -24,7 +30,7 @@ import { UserEventListType } from "./userEvent.validation";
 
 export const getUserEventMembership = async (
   userId: string,
-  now: Date
+  now: Date,
 ): Promise<UserEventMembership> => {
   const activePackages = await prisma.userPackage.findMany({
     where: {
@@ -58,26 +64,21 @@ export const getUserEventMembership = async (
   });
 
   // Handle multiple active packages safely
-  const packageNames = activePackages.map(
-    (item) => item.package.name
-  );
+  const packageNames = activePackages.map((item) => item.package.name);
 
   let packageType: UserMembershipType = "FREE";
 
   if (packageNames.includes(PackageType.VIP_ELITE)) {
     packageType = PackageType.VIP_ELITE;
-
   } else if (packageNames.includes(PackageType.VIP)) {
     packageType = PackageType.VIP;
-
   } else if (packageNames.includes(PackageType.PREMIUM)) {
     packageType = PackageType.PREMIUM;
   }
 
   // Determine event visibility
   const visibility =
-    packageType === PackageType.VIP ||
-    packageType === PackageType.VIP_ELITE
+    packageType === PackageType.VIP || packageType === PackageType.VIP_ELITE
       ? EventVisibility.VIP_AND_VIP_ELITE
       : EventVisibility.FREE_AND_PREMIUM;
 
@@ -91,156 +92,154 @@ export const getUserEventMembership = async (
 // EVENT CARD SELECT
 // ======================================================
 
-export const getUserEventCardSelect = (
-  now: Date
-) => ({
-  id: true,
+export const getUserEventCardSelect = (now: Date) =>
+  ({
+    id: true,
 
-  title: true,
+    title: true,
 
-  eventDurationType: true,
+    eventDurationType: true,
 
-  tripType: true,
+    tripType: true,
 
-  visibility: true,
+    visibility: true,
 
-  // CATEGORY
-  category: {
-    select: {
-      id: true,
-      label: true,
-      value: true,
-      icon: true,
-    },
-  },
-
-  // EVENT COVER PHOTO
-  photos: {
-    where: {
-      photoType: "EVENT",
-    },
-
-    select: {
-      photoUrl: true,
-      sortOrder: true,
-    },
-
-    orderBy: {
-      sortOrder: "asc",
-    },
-
-    take: 1,
-  },
-
-  // UPCOMING EVENT DATES
-  dates: {
-    where: {
-      status: "SCHEDULED",
-
-      startDateTime: {
-        gt: now,
+    // CATEGORY
+    category: {
+      select: {
+        id: true,
+        label: true,
+        value: true,
+        icon: true,
       },
     },
 
-    select: {
-      id: true,
-      startDateTime: true,
-      endDateTime: true,
-      timezone: true,
-      isPrimary: true,
-      isMoreDate: true,
+    // EVENT COVER PHOTO
+    photos: {
+      where: {
+        photoType: "EVENT",
+      },
+
+      select: {
+        photoUrl: true,
+        sortOrder: true,
+      },
+
+      orderBy: {
+        sortOrder: "asc",
+      },
+
+      take: 1,
     },
 
-    orderBy: {
-      startDateTime: "asc",
+    // UPCOMING EVENT DATES
+    dates: {
+      where: {
+        status: "SCHEDULED",
+
+        startDateTime: {
+          gt: now,
+        },
+      },
+
+      select: {
+        id: true,
+        startDateTime: true,
+        endDateTime: true,
+        timezone: true,
+        isPrimary: true,
+        isMoreDate: true,
+      },
+
+      orderBy: {
+        startDateTime: "asc",
+      },
     },
-  },
 
-  // SINGLE DAY VENUE
- venue: {
-  select: {
-    venueName: true,
-    fullAddress: true,
-    distanceFromCity: true,
-    landmark: true,
-  },
-},
+    // SINGLE DAY VENUE
+    venue: {
+      select: {
+        venueName: true,
+        fullAddress: true,
+        distanceFromCity: true,
+        landmark: true,
+      },
+    },
 
-  // PRICING TYPE
-  priceType: true,
+    // PRICING TYPE
+    priceType: true,
 
-  // CAPACITY
-  totalCapacity: true,
-  menCapacity: true,
-  womenCapacity: true,
-  otherCapacity: true,
-  coupleCapacity: true,
+    // CAPACITY
+    totalCapacity: true,
+    menCapacity: true,
+    womenCapacity: true,
+    otherCapacity: true,
+    coupleCapacity: true,
 
-  // ENTRY PRICES
-  menEntryPrice: true,
-  womenEntryPrice: true,
-  otherEntryPrice: true,
-  coupleEntryPrice: true,
+    // ENTRY PRICES
+    menEntryPrice: true,
+    womenEntryPrice: true,
+    otherEntryPrice: true,
+    coupleEntryPrice: true,
 
-  // DISCOUNT PERCENTAGES
-  menDiscountPercentage: true,
-  womenDiscountPercentage: true,
-  otherDiscountPercentage: true,
-  coupleDiscountPercentage: true,
+    // DISCOUNT PERCENTAGES
+    menDiscountPercentage: true,
+    womenDiscountPercentage: true,
+    otherDiscountPercentage: true,
+    coupleDiscountPercentage: true,
 
-  // DISCOUNTED PRICES
-  menDiscountedPrice: true,
-  womenDiscountedPrice: true,
-  otherDiscountedPrice: true,
-  coupleDiscountedPrice: true,
+    // DISCOUNTED PRICES
+    menDiscountedPrice: true,
+    womenDiscountedPrice: true,
+    otherDiscountedPrice: true,
+    coupleDiscountedPrice: true,
 
-  // AGE AND GROUP
-  minAge: true,
-  maxAge: true,
-  groupSize: true,
+    // AGE AND GROUP
+    minAge: true,
+    maxAge: true,
+    groupSize: true,
 
-  // MULTI DAY TRIP
-  tripDetails: {
-    select: {
-      totalDays: true,
+    // MULTI DAY TRIP
+    tripDetails: {
+      select: {
+        totalDays: true,
 
-      journeyThere: true,
-      journeyBack: true,
+        journeyThere: true,
+        journeyBack: true,
 
-      pickupCity: true,
-      pickupPoint: true,
-      exactPickupSpot: true,
+        pickupCity: true,
+        pickupPoint: true,
+        exactPickupSpot: true,
 
-      destinationPlace: true,
-      destinationArea: true,
+        destinationPlace: true,
+        destinationArea: true,
 
-      // TRIP DAYS
-      days: {
-        select: {
-          dayNumber: true,
+        // TRIP DAYS
+        days: {
+          select: {
+            dayNumber: true,
 
-          stay: {
-            select: {
-              amenities: true,
+            stay: {
+              select: {
+                amenities: true,
+              },
             },
+          },
+
+          orderBy: {
+            dayNumber: "asc",
           },
         },
 
-        orderBy: {
-          dayNumber: "asc",
-        },
-      },
-
-      // ALL STAY AMENITIES
-      stays: {
-        select: {
-          amenities: true,
+        // ALL STAY AMENITIES
+        stays: {
+          select: {
+            amenities: true,
+          },
         },
       },
     },
-  },
-
-} satisfies Prisma.EventSelect);
+  }) satisfies Prisma.EventSelect;
 
 // ======================================================
 // GET PUBLISHED EVENTS BY USER VISIBILITY
@@ -383,6 +382,7 @@ export const findUserPublishedEvents = async (
     when,
     budget,
     sortBy,
+    userGender = null,
   } = filters;
 
   // ==========================================
@@ -410,53 +410,52 @@ export const findUserPublishedEvents = async (
     };
   }
 
+  // ==========================================
+  // 3. COMMON EVENT FILTER
+  // ==========================================
 
-// ==========================================
-// 3. COMMON EVENT FILTER
-// ==========================================
+  const where: Prisma.EventWhereInput = {
+    status: EventStatus.PUBLISHED,
 
-const where: Prisma.EventWhereInput = {
-  status: EventStatus.PUBLISHED,
+    isDeleted: false,
 
-  isDeleted: false,
+    deletedAt: null,
 
-  deletedAt: null,
+    visibility,
 
-  visibility,
+    // SINGLE DAY / MULTI DAY FILTER
 
-  // SINGLE DAY / MULTI DAY FILTER
+    ...(eventDurationType
+      ? {
+          eventDurationType,
+        }
+      : {}),
+    // CATEGORY FILTER
 
-  ...(eventDurationType
-    ? {
-        eventDurationType,
-      }
-    : {}),
-  // CATEGORY FILTER 
+    ...(categoryId
+      ? {
+          categoryId,
+        }
+      : {}),
+    // UPCOMING EVENT DATES
 
-  ...(categoryId
-    ? {
-        categoryId,
-      }
-    : {}),
-  // UPCOMING EVENT DATES
-
-  dates: {
-    some: dateWhere,
-  },
-};
-
-// ==========================================
-// SEARCH FILTER - EVENT TITLE ONLY
-// ==========================================
-
-const searchTerm = search?.trim();
-
-if (searchTerm) {
-  where.title = {
-    contains: searchTerm,
-    mode: "insensitive",
+    dates: {
+      some: dateWhere,
+    },
   };
-}
+
+  // ==========================================
+  // SEARCH FILTER - EVENT TITLE ONLY
+  // ==========================================
+
+  const searchTerm = search?.trim();
+
+  if (searchTerm) {
+    where.title = {
+      contains: searchTerm,
+      mode: "insensitive",
+    };
+  }
 
   // ==========================================
   // 4. DEFAULT SORTING
@@ -736,252 +735,269 @@ if (searchTerm) {
   } satisfies Prisma.EventSelect;
 
   // ==========================================
-// ADVANCED FILTERING AND PRICE SORTING
-// ==========================================
+  // ADVANCED FILTERING AND PRICE SORTING
+  // ==========================================
 
-const requiresAdvancedFiltering =
-  when !== "any" ||
-  budget !== "any" ||
-  sortBy !== "recommended";
+  const requiresAdvancedFiltering =
+    when !== "any" || budget !== "any" || sortBy !== "recommended";
 
-if (requiresAdvancedFiltering) {
-  return prisma.$transaction(async (tx) => {
-    // ======================================
-    // 1. FETCH LIGHTWEIGHT EVENT DATA
-    // ======================================
+  if (requiresAdvancedFiltering) {
+    return prisma.$transaction(async (tx) => {
+      // ==========================================
+      // 1. FETCH LIGHTWEIGHT EVENT DATA
+      // ==========================================
 
-    const candidates = await tx.event.findMany({
-      where,
+      const candidates = await tx.event.findMany({
+        where,
 
-      orderBy,
+        orderBy,
 
-      select: {
-        id: true,
+        select: {
+          id: true,
 
-        priceType: true,
+          priceType: true,
 
-        menEntryPrice: true,
-        womenEntryPrice: true,
-        otherEntryPrice: true,
-        coupleEntryPrice: true,
+          // CAPACITY
 
-        menDiscountedPrice: true,
-        womenDiscountedPrice: true,
-        otherDiscountedPrice: true,
-        coupleDiscountedPrice: true,
+          menCapacity: true,
+          womenCapacity: true,
+          otherCapacity: true,
+          coupleCapacity: true,
 
-        menDiscountPercentage: true,
-        womenDiscountPercentage: true,
-        otherDiscountPercentage: true,
-        coupleDiscountPercentage: true,
+          // ENTRY PRICES
 
-        dates: {
-          where: dateWhere,
+          menEntryPrice: true,
+          womenEntryPrice: true,
+          otherEntryPrice: true,
+          coupleEntryPrice: true,
 
-          orderBy: {
-            startDateTime: "asc",
-          },
+          // DISCOUNTED PRICES
 
-          select: {
-            id: true,
-            startDateTime: true,
-            timezone: true,
-          },
-        },
-      },
-    });
+          menDiscountedPrice: true,
+          womenDiscountedPrice: true,
+          otherDiscountedPrice: true,
+          coupleDiscountedPrice: true,
 
-    // ======================================
-    // 2. APPLY WHEN AND BUDGET FILTERS
-    // ======================================
+          // DISCOUNT PERCENTAGES
 
-    const filteredEvents = candidates
-      .map((event) => {
-        const matchingDates = event.dates.filter(
-          (date) =>
-            matchesEventDay(
-              date.startDateTime,
-              date.timezone,
-              when,
-            ),
-        );
+          menDiscountPercentage: true,
+          womenDiscountPercentage: true,
+          otherDiscountPercentage: true,
+          coupleDiscountPercentage: true,
 
-        return {
-          id: event.id,
+          // UPCOMING DATES
 
-          startingPrice:
-            getEventStartingPrice(event),
+          dates: {
+            where: dateWhere,
 
-          matchingDates,
+            orderBy: {
+              startDateTime: "asc",
+            },
 
-          nearestDate:
-            matchingDates[0]?.startDateTime ??
-            null,
-        };
-      })
-      .filter((event) => {
-        // Event must have a matching date
-
-        if (event.matchingDates.length === 0) {
-          return false;
-        }
-
-        // Event must match selected budget
-
-        return matchesEventBudget(
-          event.startingPrice,
-          budget,
-        );
-      });
-
-    // ======================================
-    // 3. RECOMMENDED WEEKEND SORTING
-    // ======================================
-
-    if (type === "weekend") {
-      filteredEvents.sort((a, b) => {
-        const dateA =
-          a.nearestDate?.getTime() ??
-          Number.MAX_SAFE_INTEGER;
-
-        const dateB =
-          b.nearestDate?.getTime() ??
-          Number.MAX_SAFE_INTEGER;
-
-        return (
-          dateA - dateB ||
-          a.id.localeCompare(b.id)
-        );
-      });
-    }
-
-    // ======================================
-    // 4. PRICE SORTING
-    // ======================================
-
-    if (sortBy !== "recommended") {
-      filteredEvents.sort((a, b) => {
-        // Events without prices appear last
-
-        if (
-          a.startingPrice === null &&
-          b.startingPrice === null
-        ) {
-          return 0;
-        }
-
-        if (a.startingPrice === null) {
-          return 1;
-        }
-
-        if (b.startingPrice === null) {
-          return -1;
-        }
-
-        if (sortBy === "price_low_to_high") {
-          return (
-            a.startingPrice - b.startingPrice
-          );
-        }
-
-        return (
-          b.startingPrice - a.startingPrice
-        );
-      });
-    }
-
-    // ======================================
-    // 5. CALCULATE TOTAL BEFORE PAGINATION
-    // ======================================
-
-    const total = filteredEvents.length;
-
-    // ======================================
-    // 6. APPLY PAGINATION
-    // ======================================
-
-    const paginatedEvents = filteredEvents.slice(
-      skip,
-      skip + limit,
-    );
-
-    const eventIds = paginatedEvents.map(
-      (event) => event.id,
-    );
-
-    if (eventIds.length === 0) {
-      return {
-        events: [],
-        total,
-      };
-    }
-
-    // ======================================
-    // 7. GET MATCHING EVENT DATE IDS
-    // ======================================
-
-    const matchingDateIds =
-      paginatedEvents.flatMap((event) =>
-        event.matchingDates.map(
-          (date) => date.id,
-        ),
-      );
-
-    // ======================================
-    // 8. FETCH FULL EVENT CARD DETAILS
-    // ======================================
-
-    const events = await tx.event.findMany({
-      where: {
-        ...where,
-
-        id: {
-          in: eventIds,
-        },
-      },
-
-      select: {
-        ...select,
-
-        dates: {
-          ...select.dates,
-
-          where: {
-            ...dateWhere,
-
-            id: {
-              in: matchingDateIds,
+            select: {
+              id: true,
+              startDateTime: true,
+              timezone: true,
             },
           },
         },
-      },
-    });
+      });
 
-    // ======================================
-    // 9. PRESERVE FILTERED SORT ORDER
-    // ======================================
+      // ======================================
+      // 2. APPLY WHEN AND BUDGET FILTERS
+      // ======================================
 
-    const eventMap = new Map(
-      events.map((event) => [
-        event.id,
-        event,
-      ]),
-    );
+      // ==========================================
+      // 2. APPLY WHEN AND BUDGET FILTERS
+      // ==========================================
 
-    const sortedEvents = eventIds.flatMap(
-      (eventId) => {
+      const filteredEvents = candidates
+        .map((event) => {
+          // ======================================
+          // MATCH EVENT DATES
+          // ======================================
+
+          const matchingDates = event.dates.filter((date) =>
+            matchesEventDay(
+              date.startDateTime,
+
+              date.timezone,
+
+              when,
+            ),
+          );
+
+          // ======================================
+          // GET APPLICABLE TICKET PRICES
+          // ======================================
+
+          const ticketPrices = getEventTicketPrices(
+            event,
+
+            userGender,
+          );
+
+          // ======================================
+          // GET STARTING PRICE FOR SORTING
+          // ======================================
+
+          const startingPrice = getEventStartingPrice(
+            event,
+
+            userGender,
+          );
+
+          return {
+            id: event.id,
+
+            ticketPrices,
+
+            startingPrice,
+
+            matchingDates,
+
+            nearestDate: matchingDates[0]?.startDateTime ?? null,
+          };
+        })
+        .filter((event) => {
+          // ======================================
+          // EVENT MUST HAVE MATCHING DATE
+          // ======================================
+
+          if (event.matchingDates.length === 0) {
+            return false;
+          }
+
+          // ======================================
+          // EVENT MUST MATCH SELECTED BUDGET
+          // ======================================
+
+          return matchesEventBudget(
+            event.ticketPrices,
+
+            budget,
+          );
+        });
+
+      // ======================================
+      // 3. RECOMMENDED WEEKEND SORTING
+      // ======================================
+
+      if (type === "weekend") {
+        filteredEvents.sort((a, b) => {
+          const dateA = a.nearestDate?.getTime() ?? Number.MAX_SAFE_INTEGER;
+
+          const dateB = b.nearestDate?.getTime() ?? Number.MAX_SAFE_INTEGER;
+
+          return dateA - dateB || a.id.localeCompare(b.id);
+        });
+      }
+
+      // ======================================
+      // 4. PRICE SORTING
+      // ======================================
+
+      if (sortBy !== "recommended") {
+        filteredEvents.sort((a, b) => {
+          // Events without prices appear last
+
+          if (a.startingPrice === null && b.startingPrice === null) {
+            return 0;
+          }
+
+          if (a.startingPrice === null) {
+            return 1;
+          }
+
+          if (b.startingPrice === null) {
+            return -1;
+          }
+
+          if (sortBy === "price_low_to_high") {
+            return a.startingPrice - b.startingPrice;
+          }
+
+          return b.startingPrice - a.startingPrice;
+        });
+      }
+
+      // ======================================
+      // 5. CALCULATE TOTAL BEFORE PAGINATION
+      // ======================================
+
+      const total = filteredEvents.length;
+
+      // ======================================
+      // 6. APPLY PAGINATION
+      // ======================================
+
+      const paginatedEvents = filteredEvents.slice(skip, skip + limit);
+
+      const eventIds = paginatedEvents.map((event) => event.id);
+
+      if (eventIds.length === 0) {
+        return {
+          events: [],
+          total,
+        };
+      }
+
+      // ======================================
+      // 7. GET MATCHING EVENT DATE IDS
+      // ======================================
+
+      const matchingDateIds = paginatedEvents.flatMap((event) =>
+        event.matchingDates.map((date) => date.id),
+      );
+
+      // ======================================
+      // 8. FETCH FULL EVENT CARD DETAILS
+      // ======================================
+
+      const events = await tx.event.findMany({
+        where: {
+          ...where,
+
+          id: {
+            in: eventIds,
+          },
+        },
+
+        select: {
+          ...select,
+
+          dates: {
+            ...select.dates,
+
+            where: {
+              ...dateWhere,
+
+              id: {
+                in: matchingDateIds,
+              },
+            },
+          },
+        },
+      });
+
+      // ======================================
+      // 9. PRESERVE FILTERED SORT ORDER
+      // ======================================
+
+      const eventMap = new Map(events.map((event) => [event.id, event]));
+
+      const sortedEvents = eventIds.flatMap((eventId) => {
         const event = eventMap.get(eventId);
 
         return event ? [event] : [];
-      },
-    );
+      });
 
-    return {
-      events: sortedEvents,
-      total,
-    };
-  });
-}
+      return {
+        events: sortedEvents,
+        total,
+      };
+    });
+  }
 
   // ==========================================
   // 7. WEEKEND EVENTS - NEAREST DATE FIRST
@@ -1020,9 +1036,7 @@ if (requiresAdvancedFiltering) {
         take: limit,
       });
 
-      const eventIds = groupedDates.map(
-        (date) => date.eventId,
-      );
+      const eventIds = groupedDates.map((date) => date.eventId);
 
       const [events, total] = await Promise.all([
         tx.event.findMany({
@@ -1042,20 +1056,13 @@ if (requiresAdvancedFiltering) {
         }),
       ]);
 
-      const eventMap = new Map(
-        events.map((event) => [
-          event.id,
-          event,
-        ]),
-      );
+      const eventMap = new Map(events.map((event) => [event.id, event]));
 
-      const sortedEvents = eventIds.flatMap(
-        (eventId) => {
-          const event = eventMap.get(eventId);
+      const sortedEvents = eventIds.flatMap((eventId) => {
+        const event = eventMap.get(eventId);
 
-          return event ? [event] : [];
-        },
-      );
+        return event ? [event] : [];
+      });
 
       return {
         events: sortedEvents,

@@ -1,5 +1,5 @@
 import { EventPriceType, Prisma } from "@prisma/client";
-import { UserEventBudgetFilter, UserEventWhenFilter } from "./userEvent.types";
+import { UserEventBudgetFilter, UserEventGender, UserEventWhenFilter } from "./userEvent.types";
 
 export const getWeekendEndDate = (
   now: Date = new Date(),
@@ -44,22 +44,65 @@ type PriceValue =
   | undefined;
 
 type EventPriceInput = {
-  priceType: EventPriceType;
+  priceType: EventPriceType | null;
+
+  // CAPACITY
+
+  menCapacity: number | null;
+  womenCapacity: number | null;
+  otherCapacity: number | null;
+  coupleCapacity: number | null;
+
+  // ENTRY PRICE
 
   menEntryPrice: PriceValue;
   womenEntryPrice: PriceValue;
   otherEntryPrice: PriceValue;
   coupleEntryPrice: PriceValue;
 
+  // DISCOUNTED PRICE
+
   menDiscountedPrice: PriceValue;
   womenDiscountedPrice: PriceValue;
   otherDiscountedPrice: PriceValue;
   coupleDiscountedPrice: PriceValue;
 
+  // DISCOUNT PERCENTAGE
+
   menDiscountPercentage: PriceValue;
   womenDiscountPercentage: PriceValue;
   otherDiscountPercentage: PriceValue;
   coupleDiscountPercentage: PriceValue;
+};
+
+// ==========================================
+// NORMALIZE USER GENDER
+// ==========================================
+
+export const normalizeUserEventGender = (
+  gender: string | null | undefined,
+): UserEventGender | null => {
+  const value = gender?.trim().toUpperCase();
+
+  switch (value) {
+    case "MAN":
+    case "MALE":
+    case "MEN":
+      return "MAN";
+
+    case "WOMAN":
+    case "FEMALE":
+    case "WOMEN":
+      return "WOMAN";
+
+    case "OTHER":
+    case "NON_BINARY":
+    case "NON-BINARY":
+      return "OTHER";
+
+    default:
+      return null;
+  }
 };
 
 // ==========================================
@@ -81,57 +124,37 @@ const getEffectivePrice = (
     discountPercentage ?? 0,
   );
 
-  if (discount > 0 && discountedPrice != null) {
-    return Number(discountedPrice);
+  const finalPrice =
+    discount > 0 && discountedPrice != null
+      ? Number(discountedPrice)
+      : basePrice;
+
+  if (
+    !Number.isFinite(finalPrice) ||
+    finalPrice < 0
+  ) {
+    return null;
   }
 
-  return basePrice;
+  return finalPrice;
 };
 
 // ==========================================
 // 2. GET EVENT STARTING PRICE
 // ==========================================
 
+// ==========================================
+// GET EVENT STARTING PRICE
+// ==========================================
+
 export const getEventStartingPrice = (
   event: EventPriceInput,
+
+  userGender: UserEventGender | null = null,
 ): number | null => {
-  // Couple event pricing
-
-  if (
-    event.priceType === EventPriceType.PER_COUPLE
-  ) {
-    return getEffectivePrice(
-      event.coupleEntryPrice,
-      event.coupleDiscountedPrice,
-      event.coupleDiscountPercentage,
-    );
-  }
-
-  // Individual event pricing
-
-  const prices = [
-    getEffectivePrice(
-      event.menEntryPrice,
-      event.menDiscountedPrice,
-      event.menDiscountPercentage,
-    ),
-
-    getEffectivePrice(
-      event.womenEntryPrice,
-      event.womenDiscountedPrice,
-      event.womenDiscountPercentage,
-    ),
-
-    getEffectivePrice(
-      event.otherEntryPrice,
-      event.otherDiscountedPrice,
-      event.otherDiscountPercentage,
-    ),
-  ].filter(
-    (price): price is number =>
-      price !== null &&
-      Number.isFinite(price) &&
-      price >= 0,
+  const prices = getEventTicketPrices(
+    event,
+    userGender,
   );
 
   return prices.length > 0
@@ -143,31 +166,47 @@ export const getEventStartingPrice = (
 // 3. MATCH BUDGET FILTER
 // ==========================================
 
+// ==========================================
+// MATCH EVENT BUDGET
+// ==========================================
+
 export const matchesEventBudget = (
-  price: number | null,
+  prices: number[],
+
   budget: UserEventBudgetFilter,
 ): boolean => {
+  // No budget filter
+
   if (budget === "any") {
     return true;
   }
 
-  if (price === null) {
+  // No applicable ticket prices
+
+  if (prices.length === 0) {
     return false;
   }
 
-  switch (budget) {
-    case "under_1000":
-      return price < 1000;
+  // Match any applicable ticket price
 
-    case "1000_3000":
-      return price >= 1000 && price <= 3000;
+  return prices.some((price) => {
+    switch (budget) {
+      case "under_1000":
+        return price < 1000;
 
-    case "above_3000":
-      return price > 3000;
+      case "1000_3000":
+        return (
+          price >= 1000 &&
+          price <= 3000
+        );
 
-    default:
-      return true;
-  }
+      case "above_3000":
+        return price > 3000;
+
+      default:
+        return true;
+    }
+  });
 };
 
 // ==========================================
@@ -200,4 +239,117 @@ export const matchesEventDay = (
   }
 
   return true;
+};
+
+// ==========================================
+// GET APPLICABLE TICKET PRICES
+// ==========================================
+
+export const getEventTicketPrices = (
+  event: EventPriceInput,
+
+  userGender: UserEventGender | null = null,
+): number[] => {
+  const prices: number[] = [];
+
+  // ========================================
+  // ADD VALID TICKET PRICE
+  // ========================================
+
+  const addPrice = (
+    capacity: number | null,
+
+    entryPrice: PriceValue,
+
+    discountedPrice: PriceValue,
+
+    discountPercentage: PriceValue,
+  ) => {
+    // Ignore ticket types without capacity
+
+    if ((capacity ?? 0) <= 0) {
+      return;
+    }
+
+    const price = getEffectivePrice(
+      entryPrice,
+      discountedPrice,
+      discountPercentage,
+    );
+
+    if (
+      price !== null &&
+      Number.isFinite(price) &&
+      price >= 0
+    ) {
+      prices.push(price);
+    }
+  };
+
+  // ========================================
+  // COUPLE EVENT PRICING
+  // ========================================
+
+  if (
+    event.priceType === EventPriceType.PER_COUPLE
+  ) {
+    addPrice(
+      event.coupleCapacity,
+      event.coupleEntryPrice,
+      event.coupleDiscountedPrice,
+      event.coupleDiscountPercentage,
+    );
+
+    return prices;
+  }
+
+  // ========================================
+  // MEN TICKET PRICING
+  // ========================================
+
+  if (
+    userGender === null ||
+    userGender === "MAN"
+  ) {
+    addPrice(
+      event.menCapacity,
+      event.menEntryPrice,
+      event.menDiscountedPrice,
+      event.menDiscountPercentage,
+    );
+  }
+
+  // ========================================
+  // WOMEN TICKET PRICING
+  // ========================================
+
+  if (
+    userGender === null ||
+    userGender === "WOMAN"
+  ) {
+    addPrice(
+      event.womenCapacity,
+      event.womenEntryPrice,
+      event.womenDiscountedPrice,
+      event.womenDiscountPercentage,
+    );
+  }
+
+  // ========================================
+  // OTHER TICKET PRICING
+  // ========================================
+
+  if (
+    userGender === null ||
+    userGender === "OTHER"
+  ) {
+    addPrice(
+      event.otherCapacity,
+      event.otherEntryPrice,
+      event.otherDiscountedPrice,
+      event.otherDiscountPercentage,
+    );
+  }
+
+  return prices;
 };
