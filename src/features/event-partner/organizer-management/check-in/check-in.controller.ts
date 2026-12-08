@@ -42,7 +42,7 @@ const checkOutSchema = z.discriminatedUnion("method", [
 
 export async function checkOutController(req: Request, res: Response) {
   try {
-    const { businessId, partnerId } = getCheckInOrganizer(req);
+    const access = getCheckInPartner(req);
     const params = eventParamsSchema.safeParse(req.params);
     if (!params.success) {
       return res.status(400).json({ success: false, message: "Invalid event ID" });
@@ -57,7 +57,7 @@ export async function checkOutController(req: Request, res: Response) {
       });
     }
 
-    const data = await checkOutService({ businessId, partnerId, ...params.data, ...body.data });
+    const data = await checkOutService({ ...access, ...params.data, ...body.data });
     return res.json({ success: true, message: "Guest checked out successfully", data });
   } catch (error) {
     return handleCheckInError(error, res, "Failed to check out guest");
@@ -83,6 +83,7 @@ export const verifyCheckInController = async (
           id: string;
           role: string;
           businessId?: string;
+          hostId?: string;
         };
       }
     ).partner;
@@ -94,10 +95,10 @@ export const verifyCheckInController = async (
       });
     }
 
-    if (partner.role !== "ORGANIZER") {
+    if (partner.role !== "ORGANIZER" && (partner.role !== "HOST" || !partner.hostId)) {
       return res.status(403).json({
         success: false,
-        message: "Only organizers can verify tickets",
+        message: "Check-in access required",
       });
     }
 
@@ -146,6 +147,7 @@ export const verifyCheckInController = async (
 
     const data = await verifyCheckInService({
       businessId: partner.businessId,
+      hostId: partner.role === "HOST" ? partner.hostId : undefined,
       eventId: parsedParams.data.eventId,
       ...parsedBody.data,
     });
@@ -198,6 +200,7 @@ type CheckInPartnerRequest = Request & {
     id: string;
     role: string;
     businessId?: string;
+    hostId?: string;
   };
 };
 
@@ -275,7 +278,7 @@ const confirmCheckInBodySchema =
 // COMMON HELPER - GET ORGANIZER
 // ==========================================
 
-const getCheckInOrganizer = (
+const getCheckInPartner = (
   req: Request
 ) => {
   const partner = (
@@ -290,10 +293,10 @@ const getCheckInOrganizer = (
     );
   }
 
-  if (partner.role !== "ORGANIZER") {
+  if (partner.role !== "ORGANIZER" && (partner.role !== "HOST" || !partner.hostId)) {
     throw new CheckInError(
       403,
-      "Only organizers can access check-in",
+      "Check-in access required",
       "FORBIDDEN"
     );
   }
@@ -309,6 +312,7 @@ const getCheckInOrganizer = (
   return {
     partnerId: partner.id,
     businessId: partner.businessId,
+  hostId: partner.role === "HOST" ? partner.hostId : undefined,
   };
 };
 
@@ -356,9 +360,7 @@ export const getCheckInSummaryController =
         "[CHECK-IN] Summary request received"
       );
 
-      const {
-        businessId,
-      } = getCheckInOrganizer(req);
+      const access = getCheckInPartner(req);
 
       // Validate route parameters
 
@@ -400,7 +402,7 @@ export const getCheckInSummaryController =
 
       const data =
         await getCheckInSummaryService({
-          businessId,
+          ...access,
 
           eventId:
             parsedParams.data.eventId,
@@ -438,9 +440,7 @@ export const getCheckInGuestsController =
         "[CHECK-IN] Guest list request received"
       );
 
-      const {
-        businessId,
-      } = getCheckInOrganizer(req);
+      const access = getCheckInPartner(req);
 
       // Validate route parameters
 
@@ -482,7 +482,7 @@ export const getCheckInGuestsController =
 
       const data =
         await getCheckInGuestsService({
-          businessId,
+          ...access,
 
           eventId:
             parsedParams.data.eventId,
@@ -519,10 +519,7 @@ export const confirmCheckInController =
         "[CHECK-IN] Confirm request received"
       );
 
-      const {
-        businessId,
-        partnerId,
-      } = getCheckInOrganizer(req);
+      const access = getCheckInPartner(req);
 
       // Validate route parameters
 
@@ -564,8 +561,7 @@ export const confirmCheckInController =
 
       const data =
         await confirmCheckInService({
-          businessId,
-          partnerId,
+          ...access,
 
           eventId:
             parsedParams.data.eventId,

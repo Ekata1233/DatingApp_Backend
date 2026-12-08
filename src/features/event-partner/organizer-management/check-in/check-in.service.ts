@@ -5,6 +5,7 @@ import { CheckInContext, CheckInDb, CheckOutInput, ConfirmCheckInInput, GetCheck
 
 type VerifyCheckInInput = {
   businessId: string;
+  hostId?: string;
   eventId?: string;
   eventDateId?: string;
 } & (
@@ -28,6 +29,16 @@ export class CheckInError extends Error {
     this.name = "CheckInError";
   }
 }
+
+const assignedHostFilter = (hostId?: string): Prisma.EventWhereInput =>
+  hostId
+    ? {
+        OR: [
+          { hostId },
+          { hosts: { some: { hostId, status: "ACTIVE", removedAt: null } } },
+        ],
+      }
+    : {};
 
 function hashTicketQrToken(value: string) {
   const scannedValue = value.trim();
@@ -123,7 +134,7 @@ export async function checkOutService(params: CheckOutInput) {
           action: "TICKET_CHECKED_OUT",
           previousStatus: ticket.booking.status,
           newStatus: ticket.booking.status,
-          actorType: "ORGANIZER",
+          actorType: params.hostId ? "HOST" : "ORGANIZER",
           actorId: partnerId,
           previousData: { ticketStatus: ticket.status, checkedOutAt: null },
           newData: { ticketStatus: "CHECKED_OUT", checkedOutAt: checkedOutAt.toISOString() },
@@ -197,6 +208,7 @@ export const verifyCheckInService = async (
         businessDetailsId: businessId,
         isDeleted: false,
         deletedAt: null,
+        ...assignedHostFilter(params.hostId),
       },
     },
   },
@@ -279,6 +291,7 @@ export const verifyCheckInService = async (
       businessDetailsId: businessId,
       isDeleted: false,
       deletedAt: null,
+      ...assignedHostFilter(params.hostId),
     },
     select: {
       id: true,
@@ -699,6 +712,7 @@ const validateCheckInEvent = async (
       businessDetailsId: businessId,
       isDeleted: false,
       deletedAt: null,
+      ...assignedHostFilter(params.hostId),
     },
     select: {
       id: true,
@@ -1326,6 +1340,7 @@ export const confirmCheckInService = async (
           await validateCheckInEvent(
             {
               businessId,
+              hostId: params.hostId,
               eventId,
               eventDateId,
             },
@@ -1602,7 +1617,7 @@ export const confirmCheckInService = async (
 
             newStatus: ticket.booking.status,
 
-            actorType: "ORGANIZER",
+            actorType: params.hostId ? "HOST" : "ORGANIZER",
 
             actorId: partnerId,
 

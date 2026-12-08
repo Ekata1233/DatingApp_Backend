@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type NextFunction, type Response } from "express";
 
 import {
     confirmCheckInController,
@@ -9,9 +9,46 @@ import {
 } from "./check-in.controller";
 import { partnerAuthMiddleware } from "../../../../middleware/partnerAuth.middleware";
 import { requirePartnerRole } from "../../../../middleware/partnerRole.middleware";
+import { prisma } from "../../../../prisma/prismaClient";
+import type { PartnerRequest } from "../../../../types/partnerAuth.types";
 
 
 const router = Router();
+const organizerAccess = requirePartnerRole("ORGANIZER");
+const hostAccess = requirePartnerRole("HOST");
+
+const requireCheckInAccess = (requireGuestList = false) =>
+  (req: PartnerRequest, res: Response, next: NextFunction) => {
+    if (req.partner?.role !== "HOST") {
+      return organizerAccess(req, res, next);
+    }
+
+    return hostAccess(req, res, () => {
+      const hostId = req.partner?.hostId;
+      if (!hostId) {
+        return res.status(403).json({
+          success: false,
+          message: "Host access required",
+        });
+      }
+
+      return prisma.host.findUnique({
+        where: { id: hostId },
+        select: { canCheckInGuests: true, canViewGuestList: true },
+      }).then((host) => {
+        if (!host?.canCheckInGuests || (requireGuestList && !host.canViewGuestList)) {
+          return res.status(403).json({
+            success: false,
+            message: "Host does not have permission to access this check-in feature",
+          });
+        }
+
+        return next();
+      }).catch(next);
+    });
+  };
+
+const checkInAccess = requireCheckInAccess();
 
 // ==========================================
 // VERIFY EVENT TICKET
@@ -20,7 +57,7 @@ const router = Router();
 router.post(
   ["/check-in/verify", "/events/:eventId/check-in/verify"],
   partnerAuthMiddleware,
-  requirePartnerRole("ORGANIZER"),
+  checkInAccess,
   verifyCheckInController
 );
 
@@ -32,7 +69,7 @@ router.post(
 router.get(
   "/events/:eventId/check-in/summary",
   partnerAuthMiddleware,
-  requirePartnerRole("ORGANIZER"),
+  checkInAccess,
   getCheckInSummaryController
 );
 
@@ -43,7 +80,7 @@ router.get(
 router.get(
   "/events/:eventId/check-in/guests",
   partnerAuthMiddleware,
-  requirePartnerRole("ORGANIZER"),
+  requireCheckInAccess(true),
   getCheckInGuestsController
 );
 
@@ -55,14 +92,14 @@ router.get(
 router.post(
   "/events/:eventId/check-in/confirm",
   partnerAuthMiddleware,
-  requirePartnerRole("ORGANIZER"),
+  checkInAccess,
   confirmCheckInController
 );
 
 router.post(
   "/events/:eventId/check-out",
   partnerAuthMiddleware,
-  requirePartnerRole("ORGANIZER"),
+  checkInAccess,
   checkOutController
 );
 

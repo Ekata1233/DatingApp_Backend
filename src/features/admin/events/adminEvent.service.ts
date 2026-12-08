@@ -1,8 +1,9 @@
-import { Prisma } from "@prisma/client";
+import { OrganizerAttentionType, Prisma } from "@prisma/client";
 
 import { prisma } from "../../../prisma/prismaClient";
 
 import { GetAllAdminEventsQuery, ReviewAdminEventInput } from "./adminEvent.validation";
+import { createEventRejectionAttentionService, resolveEventAttentionService } from "../../event-partner/organizer-management/organizer-attention/organizerAttention.service";
 
 export async function setAdminEventTrendingService(eventId: string, isTrending: boolean) {
   return prisma.$transaction(async (tx) => {
@@ -480,7 +481,10 @@ export const reviewAdminEventService = async (
 ) => {
   return prisma.$transaction(
     async (tx) => {
-      // STEP 1 - Find existing event
+      // ==========================================
+      // STEP 1 - FIND EXISTING EVENT
+      // ==========================================
+
       const existingEvent = await tx.event.findFirst({
         where: {
           id: eventId,
@@ -495,10 +499,23 @@ export const reviewAdminEventService = async (
           submittedAt: true,
           approvedAt: true,
           rejectionReason: true,
+
+          // Organizer business details
+          businessDetailsId: true,
+
+          businessDetails: {
+            select: {
+              id: true,
+              partnerId: true,
+            },
+          },
         },
       });
 
-      // STEP 2 - Check event exists
+      // ==========================================
+      // STEP 2 - CHECK EVENT EXISTS
+      // ==========================================
+
       if (!existingEvent) {
         throw new AdminEventServiceError(
           "Event not found",
@@ -506,7 +523,10 @@ export const reviewAdminEventService = async (
         );
       }
 
-      // STEP 3 - Prevent duplicate approval
+      // ==========================================
+      // STEP 3 - PREVENT DUPLICATE APPROVAL
+      // ==========================================
+
       if (existingEvent.status === "APPROVED") {
         throw new AdminEventServiceError(
           "Event is already approved",
@@ -514,24 +534,33 @@ export const reviewAdminEventService = async (
         );
       }
 
-      // STEP 4 - Prevent duplicate rejection
+      // ==========================================
+      // STEP 4 - PREVENT DUPLICATE REJECTION
+      // ==========================================
+
       if (existingEvent.status === "REJECTED") {
         throw new AdminEventServiceError(
           "Event is already rejected. Organizer must resubmit the event before review.",
           409
         );
       }
-// Prevent duplicate under-review status
-if (
-  existingEvent.status === "UNDER_REVIEW" &&
-  input.status === "UNDER_REVIEW"
-) {
-  throw new AdminEventServiceError(
-    "Event is already under review",
-    409
-  );
-}
-      // STEP 5 - Validate current event status
+
+      // Prevent duplicate under-review status
+
+      if (
+        existingEvent.status === "UNDER_REVIEW" &&
+        input.status === "UNDER_REVIEW"
+      ) {
+        throw new AdminEventServiceError(
+          "Event is already under review",
+          409
+        );
+      }
+
+      // ==========================================
+      // STEP 5 - VALIDATE CURRENT EVENT STATUS
+      // ==========================================
+
       if (
         existingEvent.status !== "SUBMITTED" &&
         existingEvent.status !== "UNDER_REVIEW"
@@ -542,36 +571,75 @@ if (
         );
       }
 
-    // STEP 6 - Prepare event review data
-let updateData: Prisma.EventUpdateManyMutationInput;
+      // ==========================================
+      // STEP 6 - VALIDATE REJECTION REQUIREMENTS
+      // ==========================================
 
-switch (input.status) {
-  case "UNDER_REVIEW":
-    updateData = {
-      status: "UNDER_REVIEW",
-      approvedAt: null,
-      rejectionReason: null,
-    };
-    break;
+      if (input.status === "REJECTED") {
+        if (!input.rejectionReason?.trim()) {
+          throw new AdminEventServiceError(
+            "Rejection reason is required",
+            400
+          );
+        }
 
-  case "APPROVED":
-    updateData = {
-      status: "APPROVED",
-      approvedAt: new Date(),
-      rejectionReason: null,
-    };
-    break;
+        if (!existingEvent.businessDetails) {
+          throw new AdminEventServiceError(
+            "Event organizer business not found",
+            409
+          );
+        }
 
-  case "REJECTED":
-    updateData = {
-      status: "REJECTED",
-      approvedAt: null,
-      rejectionReason: input.rejectionReason,
-    };
-    break;
-}
+        if (!existingEvent.submittedAt) {
+          throw new AdminEventServiceError(
+            "Event submission timestamp is missing",
+            409
+          );
+        }
+      }
 
-      // STEP 7 - Update event status
+      // ==========================================
+      // STEP 7 - PREPARE EVENT REVIEW DATA
+      // ==========================================
+
+      let updateData: Prisma.EventUpdateManyMutationInput;
+
+      switch (input.status) {
+        case "UNDER_REVIEW":
+          updateData = {
+            status: "UNDER_REVIEW",
+            approvedAt: null,
+            rejectionReason: null,
+          };
+          break;
+
+        case "APPROVED":
+          updateData = {
+            status: "APPROVED",
+            approvedAt: new Date(),
+            rejectionReason: null,
+          };
+          break;
+
+        case "REJECTED":
+          updateData = {
+            status: "REJECTED",
+            approvedAt: null,
+            rejectionReason: input.rejectionReason?.trim(),
+          };
+          break;
+
+        default:
+          throw new AdminEventServiceError(
+            "Invalid event review status",
+            400
+          );
+      }
+
+      // ==========================================
+      // STEP 8 - UPDATE EVENT STATUS
+      // ==========================================
+
       const updatedEvent = await tx.event.updateMany({
         where: {
           id: eventId,
@@ -580,12 +648,17 @@ switch (input.status) {
           deletedAt: null,
 
           status: existingEvent.status,
+
+          submittedAt: existingEvent.submittedAt,
         },
 
         data: updateData,
       });
 
-      // STEP 8 - Prevent concurrent review conflicts
+      // ==========================================
+      // STEP 9 - PREVENT CONCURRENT REVIEW CONFLICTS
+      // ==========================================
+
       if (updatedEvent.count !== 1) {
         throw new AdminEventServiceError(
           "Event status has changed. Please refresh and try again.",
@@ -593,7 +666,95 @@ switch (input.status) {
         );
       }
 
-      // STEP 9 - Return updated event details
+      // ==========================================
+      // STEP 10 - CREATE ORGANIZER ATTENTION
+      // WHEN EVENT IS REJECTED
+      // ==========================================
+
+      if (input.status === "REJECTED") {
+        const business = existingEvent.businessDetails;
+        const submittedAt = existingEvent.submittedAt;
+        const rejectionReason = input.rejectionReason?.trim();
+
+        if (!business || !submittedAt || !rejectionReason) {
+          throw new AdminEventServiceError(
+            "Required event rejection details are missing",
+            409
+          );
+        }
+
+        const attention =
+          await createEventRejectionAttentionService(
+            {
+              partnerId: business.partnerId,
+
+              businessId: business.id,
+
+              eventId: existingEvent.id,
+
+              eventTitle:
+                existingEvent.title || "Untitled event",
+
+              rejectionReason,
+
+              submittedAt,
+            },
+            tx
+          );
+
+        console.log(
+          "[ADMIN EVENT REVIEW] Organizer attention created",
+          {
+            attentionId: attention.id,
+            eventId: existingEvent.id,
+            businessId: business.id,
+            type: attention.type,
+            priority: attention.priority,
+            status: attention.status,
+          }
+        );
+      }
+
+      // ==========================================
+      // STEP 11 - RESOLVE PENDING REJECTION ATTENTION
+      // WHEN EVENT IS APPROVED
+      // ==========================================
+
+      if (
+        input.status === "APPROVED" &&
+        existingEvent.businessDetails
+      ) {
+        const business = existingEvent.businessDetails;
+
+        const resolvedAttention =
+          await resolveEventAttentionService(
+            {
+              partnerId: business.partnerId,
+
+              businessId: business.id,
+
+              eventId: existingEvent.id,
+
+              type:
+                OrganizerAttentionType.EVENT_CHANGES_REQUESTED,
+            },
+            tx
+          );
+
+        console.log(
+          "[ADMIN EVENT REVIEW] Organizer attention resolved",
+          {
+            eventId: existingEvent.id,
+            resolvedCount:
+              resolvedAttention.resolvedCount,
+          }
+        );
+      }
+
+      // ==========================================
+      // STEP 12 - RETURN UPDATED EVENT DETAILS
+      // ==========================================
+
       const event = await tx.event.findUniqueOrThrow({
         where: {
           id: eventId,
