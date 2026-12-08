@@ -291,6 +291,9 @@ import userEventReortRoutes from "../features/user/event-reports/eventReport.rou
 import adminEventReportRoutes from "../features/admin/event-reports/adminEventReport.routes"
 import profileSummaryRoutes from "../features/event-partner/host-management/host-summary/hostSummary.route"
 import adminEventAfterRoutes from "../features/admin/events/event-after/adminEventAfter.routes"
+import organizerAdminRoutes from "../features/admin/organizer/organizer.routes"
+
+
 
 router.use("/event-partner",partnerAuthRoutes,emailVerificationRoutes,organizerRoutes)
 router.use("/event-partner/organizer-management/bank-account", organizerBankAccountRoutes);
@@ -306,7 +309,7 @@ router.use("/event-partner/host-management", hostEventRoutes, profileSummaryRout
 router.use("/event-partner",eventCategoryRoutes,eventsRoutes,partnerEventReviewRoutes)
 router.use("/event-partner",calculateRevenueRoutes)
 
-router.use("/admin/",adminEventRoutes,adminEventReactivationRoutes,adminEventReportRoutes,adminEventAfterRoutes)
+router.use("/admin/",adminEventRoutes,adminEventReactivationRoutes,adminEventReportRoutes,adminEventAfterRoutes,organizerAdminRoutes)
 router.use("/event-partner/organizer-management/", invoicesRoutes, guestRoutes, payoutRoutes, checkInRoutes, organizerPayoutRoutes, organizerProfileSummaryRoutes, organizerNotificationRoutes)
 router.use("/event-partner/host-management", createHostRoutes)
 

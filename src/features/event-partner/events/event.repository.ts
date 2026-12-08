@@ -129,7 +129,37 @@ export const findOwnedEvent = async (
     include: eventDetailsInclude,
   });
 };
+// ======================================================
+// SAVE SINGLE-DAY PICKUP CITY
+// ======================================================
 
+const saveSingleDayTripDetails = async (
+  tx: Prisma.TransactionClient,
+  eventId: string,
+  input: TripDetailsInput,
+) => {
+  if (input.pickupCity === undefined) {
+    return;
+  }
+
+  const pickupCity = input.pickupCity?.trim() || null;
+
+  return tx.tripDetails.upsert({
+    where: {
+      eventId,
+    },
+
+    create: {
+      eventId,
+      pickupCity,
+      totalDays: 1,
+    },
+
+    update: {
+      pickupCity,
+    },
+  });
+};
 // Save complete trip details
 export const saveTripDetails = async (
   tx: Prisma.TransactionClient,
@@ -385,18 +415,45 @@ export const saveEventRelations = async (
     }
   }
 
-  // TRIP DETAILS
-  if (input.tripDetails !== undefined) {
-    if (input.tripDetails === null) {
-      await removeTripDetails(tx, eventId);
-    } else {
-      await saveTripDetails(
-        tx,
-        eventId,
-        input.tripDetails
-      );
-    }
+  // ======================================================
+// TRIP DETAILS
+// ======================================================
+
+if (input.tripDetails !== undefined) {
+  const event = await tx.event.findUniqueOrThrow({
+    where: {
+      id: eventId,
+    },
+
+    select: {
+      eventDurationType: true,
+    },
+  });
+
+  if (input.tripDetails === null) {
+    await removeTripDetails(tx, eventId);
   }
+
+  // SINGLE DAY - Save only pickup city
+
+  else if (event.eventDurationType === "SINGLE_DAY") {
+    await saveSingleDayTripDetails(
+      tx,
+      eventId,
+      input.tripDetails,
+    );
+  }
+
+  // MULTI DAY - Existing functionality
+
+  else {
+    await saveTripDetails(
+      tx,
+      eventId,
+      input.tripDetails,
+    );
+  }
+}
 
   // FAQs
   if (input.faqs !== undefined) {

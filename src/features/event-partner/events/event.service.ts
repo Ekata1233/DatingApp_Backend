@@ -138,13 +138,40 @@ const validateEventFields = (
   format: EventFormat,
   input: SaveEventInput,
 ) => {
-  if (format === "SINGLE_DAY") {
-    if (input.tripDetails != null) {
+ if (format === "SINGLE_DAY") {
+  // Allow only pickupCity inside tripDetails
+  // for SINGLE_DAY events.
+
+  if (input.tripDetails != null) {
+    const allowedFields = ["pickupCity"];
+
+    const invalidFields = Object.keys(
+      input.tripDetails,
+    ).filter(
+      (field) => !allowedFields.includes(field),
+    );
+
+    if (invalidFields.length > 0) {
       throw new EventServiceError(
-        "Trip details are not allowed for SINGLE_DAY events",
+        `Only pickupCity is allowed inside tripDetails for SINGLE_DAY events. Invalid fields: ${invalidFields.join(", ")}`,
+        400,
       );
     }
-  } else {
+
+    const pickupCity = input.tripDetails.pickupCity;
+
+    if (
+      pickupCity !== undefined &&
+      pickupCity !== null &&
+      typeof pickupCity !== "string"
+    ) {
+      throw new EventServiceError(
+        "pickupCity must be a string",
+        400,
+      );
+    }
+  }
+} else {
     if (input.venue != null) {
       throw new EventServiceError(
         "Event venue is not allowed for MULTI_DAY events",
@@ -594,12 +621,17 @@ export const getAllEventsService = async (
         totalCapacity: true,
 
         status: true,
+venue: {
+  select: {
+    photoUrl: true,
+  },
+},
 
-        venue: {
-          select: {
-            photoUrl: true,
-          },
-        },
+tripDetails: {
+  select: {
+    pickupCity: true,
+  },
+},
 
         dates: {
           where: eventDateStatus
@@ -722,6 +754,7 @@ export const getAllEventsService = async (
       eventDateId: eventDate?.id ?? null,
       title: event.title,
       photoUrl: event.venue?.photoUrl ??null,
+       pickupCity: event.tripDetails?.pickupCity ?? null,
       totalCapacity: event.totalCapacity,
       // ======================================
       // NEW FINANCIAL FIELDS
