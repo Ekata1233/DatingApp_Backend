@@ -6,6 +6,7 @@ import { Prisma } from "@prisma/client";
 
 export type CheckInContext = {
   businessId: string;
+  hostId?: string;
   eventId: string;
   eventDateId: string;
 };

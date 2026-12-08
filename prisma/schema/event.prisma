@@ -141,16 +141,17 @@ model Event {
   // Relation
   reviews EventReview[]
 
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
-  deletedAt     DateTime?
-  pausedAt      DateTime?
-  pauseReason   String?
-  resumedAt     DateTime?
-  expiredAt     DateTime?
-  reactivatedAt DateTime?
-  completedAt   DateTime?
-  ChatMessage   ChatMessage[]
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  deletedAt           DateTime?
+  pausedAt            DateTime?
+  pauseReason         String?
+  resumedAt           DateTime?
+  expiredAt           DateTime?
+  reactivatedAt       DateTime?
+  completedAt         DateTime?
+  ChatMessage         ChatMessage[]
+  organizerAttentions OrganizerAttention[]
 
   @@index([hostId])
   @@index([organizerVenueId])
@@ -202,13 +203,14 @@ model EventDate {
   cancellationReason String?
   reactivationId     String?         @db.Uuid
 
-  reviews           EventReview[]
-  bookings          EventBooking[]
-  ticketInventories EventTicketInventory[]
-  eventWaitlists    EventWaitlist[]
-  businessReviews   BusinessReview[]
-  reports           EventReport[]
-  reactivation      EventReactivation?     @relation(fields: [reactivationId], references: [id], onDelete: Restrict)
+  reviews             EventReview[]
+  bookings            EventBooking[]
+  ticketInventories   EventTicketInventory[]
+  eventWaitlists      EventWaitlist[]
+  businessReviews     BusinessReview[]
+  reports             EventReport[]
+  organizerAttentions OrganizerAttention[]
+  reactivation        EventReactivation?     @relation(fields: [reactivationId], references: [id], onDelete: Restrict)
 
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt

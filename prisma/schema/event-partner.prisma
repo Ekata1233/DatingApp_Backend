@@ -25,6 +25,7 @@ model EventPartner {
   consents               PartnerConsent[]
   performedHostActions   HostActivityLog[]
   organizerNotifications OrganizerNotification[]
+  organizerAttentions    OrganizerAttention[]
 
   @@map("event_partners")
 }
@@ -97,6 +98,7 @@ model BusinessDetails {
   verifyId                 VerifyId?
   yourEvents               YourEvents?
   organizerNotifications   OrganizerNotification[]
+  organizerAttentions      OrganizerAttention[]
 
   @@index([partnerId, status])
   @@index([gstNumber])
@@ -633,6 +635,98 @@ model BusinessReview {
   @@index([eventDateId])
   @@index([bookingId])
   @@map("business_reviews")
+}
+
+model OrganizerAttention {
+  id            String                        @id @default(uuid()) @db.Uuid
+  partnerId     String                        @db.Uuid
+  businessId    String                        @db.Uuid
+  eventId       String?                       @db.Uuid
+  eventDateId   String?                       @db.Uuid
+  type          OrganizerAttentionType
+  priority      OrganizerAttentionPriority    @default(NORMAL)
+  status        OrganizerAttentionStatus      @default(PENDING)
+  title         String
+  description   String?                       @db.Text
+  icon          String?
+  actionType    OrganizerAttentionActionType?
+  actionLabel   String?
+  metadata      Json?
+  sourceKey     String                        @unique
+  isDismissible Boolean                       @default(false)
+  dueAt         DateTime?
+  resolvedAt    DateTime?
+  dismissedAt   DateTime?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  partner   EventPartner    @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  business  BusinessDetails @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  event     Event?          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  eventDate EventDate?      @relation(fields: [eventDateId], references: [id], onDelete: Cascade)
+
+  // Indexes
+  @@index([partnerId, businessId, status])
+  @@index([businessId, status, priority, createdAt])
+  @@index([businessId, status, type])
+  @@index([eventId, type, status])
+  @@index([eventDateId, type, status])
+  @@index([status, dueAt])
+  @@map("organizer_attentions")
+}
+
+enum OrganizerAttentionType {
+  EVENT_CHANGES_REQUESTED
+  EVENT_SETUP_INCOMPLETE
+  EVENT_DATE_ACTION_REQUIRED
+
+  DOCUMENT_CHANGES_REQUESTED
+  BUSINESS_VERIFICATION_REQUIRED
+
+  HOST_ASSIGNMENT_REQUIRED
+  HOST_INVITATION_PENDING
+
+  REFUND_PENDING
+  PAYOUT_FAILED
+  BANK_DETAILS_REQUIRED
+
+  GUEST_REVIEW_PENDING
+  EVENT_REPORT_RECEIVED
+  SOS_REPORTED
+
+  SYSTEM
+}
+
+enum OrganizerAttentionPriority {
+  URGENT
+  HIGH
+  NORMAL
+  LOW
+}
+
+enum OrganizerAttentionStatus {
+  PENDING
+  RESOLVED
+  DISMISSED
+}
+
+enum OrganizerAttentionActionType {
+  FIX_EVENT
+  VIEW_EVENT
+  COMPLETE_EVENT_SETUP
+  UPDATE_DOCUMENTS
+  ASSIGN_HOST
+  VIEW_HOST_INVITATION
+  PROCESS_REFUND
+  VIEW_PAYOUT
+  UPDATE_BANK_DETAILS
+  REPLY_TO_REVIEW
+  VIEW_REPORT
+  VIEW_INCIDENT
+  VIEW_DETAILS
 }
 
 enum BusinessReviewStatus {
