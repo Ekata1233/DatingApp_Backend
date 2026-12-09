@@ -927,14 +927,20 @@ const refundsByEvent = await prisma.eventBooking.groupBy({
 const totalEventsMap = new Map(
   totalEventCounts.map((item) => [
     item.businessDetailsId,
-    item._count._all,
+
+    typeof item._count === "object"
+      ? (item._count._all ?? 0)
+      : 0,
   ]),
 );
 
 const upcomingEventsMap = new Map(
   upcomingEventCounts.map((item) => [
     item.businessDetailsId,
-    item._count._all,
+
+    typeof item._count === "object"
+      ? (item._count._all ?? 0)
+      : 0,
   ]),
 );
 
@@ -943,10 +949,13 @@ const businessReviewMap = new Map(
     item.businessId,
     {
       averageRating: Number(
-        (item._avg.rating ?? 0).toFixed(1),
+        (item._avg?.rating ?? 0).toFixed(1),
       ),
 
-      totalReviews: item._count._all,
+      totalReviews:
+        typeof item._count === "object"
+          ? (item._count._all ?? 0)
+          : 0,
     },
   ]),
 );
@@ -961,7 +970,8 @@ const eventBusinessMap = new Map(
 const refundMap = new Map(
   refundsByEvent.map((item) => [
     item.eventId,
-    item._sum.refundAmount ??
+
+    item._sum?.refundAmount ??
       new Prisma.Decimal(0),
   ]),
 );
@@ -984,9 +994,9 @@ for (const item of revenueByEvent) {
     continue;
   }
 
-  const paidAmount =
-    item._sum.paidAmount ??
-    new Prisma.Decimal(0);
+ const paidAmount =
+  item._sum?.paidAmount ??
+  new Prisma.Decimal(0);
 
   const refundAmount =
     refundMap.get(item.eventId) ??
