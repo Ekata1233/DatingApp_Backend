@@ -80,6 +80,10 @@ export const verifyOtp = async (
 
     const status = result.is_register ? 201 : 200;
     const message = result.is_register ? "Registration successful" : "Login successful";
+    const roleFlags = {
+      isOrganizer: result.role === "ORGANIZER",
+      isHost: result.role === "HOST",
+    };
 
     if (result.type === "HOST") {
       const { token, partner, pendingInvitations, hostData, ...data } = result;
@@ -96,11 +100,11 @@ export const verifyOtp = async (
         message,
         token,
         Host_Data,
-        data: { Organizer_Data: partner, ...data },
+        data: { Organizer_Data: partner, ...data, ...roleFlags },
       });
     }
 
-    const { token, partner, role, onboardingStep, onboardingCompleted, is_register, isOrganizer, isHost, nextScreen } = result;
+    const { token, partner, role, onboardingStep, onboardingCompleted, is_register, nextScreen } = result;
     const { businesses, hosts, ...profile } = partner;
 
     return res.status(status).json({
@@ -113,8 +117,7 @@ export const verifyOtp = async (
         onboardingStep,
         onboardingCompleted,
         is_register,
-        isOrganizer,
-        isHost,
+        ...roleFlags,
         nextScreen,
         nextStep: result.role === "ORGANIZER" && !result.onboardingCompleted
           ? getOrganizerStepName(result.onboardingStep)
