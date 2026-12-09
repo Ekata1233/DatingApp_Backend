@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import type { PartnerRequest } from "../../../../types/partnerAuth.types";
 
 import {
   getEventPayoutSummaryService,
@@ -25,18 +26,10 @@ export const getEventPayoutSummaryController = async (
     console.log("[EVENT PAYOUT] Request received");
 
     // ==========================================
-    // 1. GET AUTHENTICATED ORGANIZER
+    // 1. GET AUTHENTICATED PARTNER
     // ==========================================
 
-    const partner = (
-      req as Request & {
-        partner?: {
-          id: string;
-          role: string;
-          businessId?: string;
-        };
-      }
-    ).partner;
+    const partner = (req as PartnerRequest).partner;
 
     if (!partner) {
       return res.status(401).json({
@@ -45,10 +38,10 @@ export const getEventPayoutSummaryController = async (
       });
     }
 
-    if (partner.role !== "ORGANIZER") {
+    if (partner.role !== "ORGANIZER" && (partner.role !== "HOST" || !partner.hostId)) {
       return res.status(403).json({
         success: false,
-        message: "Only organizers can access event payout",
+        message: "Event payout access required",
       });
     }
 
@@ -95,6 +88,7 @@ export const getEventPayoutSummaryController = async (
 
     const data = await getEventPayoutSummaryService({
       businessId: partner.businessId,
+      hostId: partner.role === "HOST" ? partner.hostId : undefined,
       eventId: paramsValidation.data.eventId,
       eventDateId: queryValidation.data.eventDateId,
     });

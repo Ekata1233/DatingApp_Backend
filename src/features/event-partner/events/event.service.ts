@@ -511,6 +511,7 @@ export const getAllEventsService = async (
     eventDurationType,
     tripType,
     categoryId,
+    city,
     status,
     eventDateStatus,
     eventReactiveStatus,
@@ -532,6 +533,14 @@ export const getAllEventsService = async (
     ...(tripType ? { tripType } : {}),
 
     ...(categoryId ? { categoryId } : {}),
+
+    ...(city
+      ? {
+          tripDetails: {
+            is: { pickupCity: { equals: city, mode: "insensitive" } },
+          },
+        }
+      : {}),
 
     ...(status ? { status } : {}),
 

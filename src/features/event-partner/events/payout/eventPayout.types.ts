@@ -1,5 +1,6 @@
 export interface GetEventPayoutInput {
   businessId: string;
+  hostId?: string;
   eventId: string;
   eventDateId: string;
 }

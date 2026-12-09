@@ -83,6 +83,7 @@ export const getEventPayoutSummaryService =
 
     const {
       businessId,
+      hostId,
       eventId,
       eventDateId,
     } = params;
@@ -98,7 +99,7 @@ export const getEventPayoutSummaryService =
 
 
     // ==========================================
-    // 1. VALIDATE EVENT AND ORGANIZER OWNERSHIP
+    // 1. VALIDATE EVENT ACCESS
     // ==========================================
 
     const event =
@@ -111,6 +112,13 @@ export const getEventPayoutSummaryService =
           isDeleted: false,
 
           deletedAt: null,
+
+          ...(hostId && {
+            OR: [
+              { hostId },
+              { hosts: { some: { hostId, status: "ACTIVE", removedAt: null } } },
+            ],
+          }),
         },
 
         select: {
