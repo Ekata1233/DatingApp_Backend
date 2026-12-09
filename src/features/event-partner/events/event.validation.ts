@@ -168,10 +168,17 @@ type TripDetailsPayload = Omit<
   roomOptions?: Prisma.TripRoomOptionCreateWithoutTripDetailsInput[];
 };
 
-// Accept draft trip details without validating individual fields here.
-const tripDetailsSchema = z.object({}).passthrough().transform(
-  (details) => details as TripDetailsPayload,
-);
+// Accept draft trip details.
+// Pickup city is supported for SINGLE_DAY and MULTI_DAY.
+
+const tripDetailsSchema = z
+  .object({
+    pickupCity: optionalText,
+  })
+  .passthrough()
+  .transform(
+    (details) => details as TripDetailsPayload,
+  );
 
 // Event FAQ
 const eventFAQSchema = z.object({
