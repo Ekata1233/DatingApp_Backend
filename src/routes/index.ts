@@ -296,6 +296,7 @@ import organizerAdminRoutes from "../features/admin/organizer/organizer.routes"
 
 
 import organizerAttentionRoutes from "../features/event-partner/organizer-management/organizer-attention/organizerAttention.routes"
+import organizerReviewRoutes from "../features/event-partner/organizer-management/review/organizer-review.routes"
 
 router.use("/event-partner/chat", eventChatRoutes)
 router.use("/event-partner",partnerAuthRoutes,emailVerificationRoutes,organizerRoutes)
@@ -315,7 +316,7 @@ router.use("/event-partner",calculateRevenueRoutes)
 router.use("/admin/",adminEventRoutes,adminEventReactivationRoutes,adminEventReportRoutes,adminEventAfterRoutes,organizerAdminRoutes)
 router.use("/event-partner/organizer-management/", invoicesRoutes, guestRoutes, payoutRoutes, checkInRoutes, organizerPayoutRoutes, organizerProfileSummaryRoutes, organizerNotificationRoutes)
 router.use("/admin/",adminEventRoutes,adminEventReactivationRoutes,adminEventReportRoutes,adminEventAfterRoutes)
-router.use("/event-partner/organizer-management/", invoicesRoutes, guestRoutes, payoutRoutes, checkInRoutes, organizerPayoutRoutes, organizerProfileSummaryRoutes, organizerNotificationRoutes, organizerAttentionRoutes)
+router.use("/event-partner/organizer-management/", invoicesRoutes, guestRoutes, payoutRoutes, checkInRoutes, organizerPayoutRoutes, organizerProfileSummaryRoutes, organizerNotificationRoutes, organizerAttentionRoutes, organizerReviewRoutes)
 router.use("/event-partner/host-management", createHostRoutes)
 
 router.use("/users/", myTicketsRoutes, eventLikeRoutes, userEventReviewRoutes, eventCheckoutRoute,userEventRoutes)
