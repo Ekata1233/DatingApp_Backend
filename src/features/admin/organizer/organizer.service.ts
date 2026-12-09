@@ -813,7 +813,9 @@ export const getAllOrganizersService =
 
     statusCounts.forEach((item) => {
       statusSummary[item.status] =
-        item._count._all;
+        typeof item._count === "object"
+  ? (item._count._all ?? 0)
+  : 0;
     });
 
     const totalOrganizers = Object.values(
@@ -1113,11 +1115,13 @@ export const getOrganizerDetailsService =
         // ==================================
 
         const eventStatusMap = new Map(
-          eventStatusCounts.map((item) => [
-            item.status,
-            item._count._all,
-          ]),
-        );
+  eventStatusCounts.map((item) => [
+    item.status,
+    typeof item._count === "object"
+      ? (item._count._all ?? 0)
+      : 0,
+  ]),
+);
 
         // ==================================
         // FORMAT FINAL RESPONSE
