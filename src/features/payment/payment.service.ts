@@ -2923,7 +2923,6 @@ export const handleRazorpayWebhookService = async (
           return;
         }
 
-        // A later attempt on the same order can still confirm this booking.
         await tx.eventBooking.updateMany({
           where: {
             id: payment.referenceId,
@@ -2939,10 +2938,15 @@ export const handleRazorpayWebhookService = async (
               in: [
                 EventBookingPaymentStatus.UNPAID,
                 EventBookingPaymentStatus.PROCESSING,
+                EventBookingPaymentStatus.FAILED,
               ],
             },
           },
-          data: { paymentStatus: EventBookingPaymentStatus.FAILED },
+          data: {
+            status: EventBookingStatus.CANCELLED,
+            paymentStatus: EventBookingPaymentStatus.FAILED,
+            cancelledAt: new Date(),
+          },
         });
       });
 
