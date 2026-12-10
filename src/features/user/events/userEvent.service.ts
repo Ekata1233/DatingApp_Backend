@@ -321,6 +321,11 @@ const getDayName = (
 //   };
 // };
 
+const getAllowedEventVisibilities = (visibility: EventVisibility): EventVisibility[] =>
+  visibility === EventVisibility.VIP_AND_VIP_ELITE
+    ? [EventVisibility.FREE_AND_PREMIUM, EventVisibility.VIP_AND_VIP_ELITE]
+    : [EventVisibility.FREE_AND_PREMIUM];
+
 export const getAllUserEventsService = async (
   userId: string | null,
   query: GetUserEventsQuery,
@@ -404,7 +409,7 @@ console.log("[USER EVENTS] User gender:", {
 
 const { events, total } =
   await findUserPublishedEvents(
-    membership.visibility,
+    getAllowedEventVisibilities(membership.visibility),
 
     page,
 
@@ -824,13 +829,10 @@ export const getUserEventByIdService = async (
       };
 
   // ====================================================
-  // STEP 2 - NORMALIZE EVENT VISIBILITY
+  // STEP 2 - RESOLVE ALLOWED EVENT VISIBILITIES
   // ====================================================
 
-  const allowedVisibilities: EventVisibility[] =
-    Array.isArray(membership.visibility)
-      ? membership.visibility
-      : [membership.visibility];
+  const allowedVisibilities = getAllowedEventVisibilities(membership.visibility);
 
   console.log("[USER EVENT DETAILS] Membership:", {
     packageType: membership.packageType,

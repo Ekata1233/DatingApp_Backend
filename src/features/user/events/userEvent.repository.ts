@@ -361,7 +361,7 @@ export const getUserEventCardSelect = (now: Date) =>
 // };
 
 export const findUserPublishedEvents = async (
-  visibility: EventVisibility,
+  allowedVisibilities: EventVisibility[],
   page: number,
   limit: number,
   now: Date,
@@ -421,7 +421,7 @@ export const findUserPublishedEvents = async (
 
     deletedAt: null,
 
-    visibility,
+    visibility: { in: allowedVisibilities },
 
     // SINGLE DAY / MULTI DAY FILTER
 
