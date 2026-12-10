@@ -1550,6 +1550,7 @@ const whosJoining = eventDate
   ? await getWhosJoining(
       event.id,
       eventDate.id,
+      { includeTicketCounts: true },
     )
   : {
       totalBookedUsers: 0,

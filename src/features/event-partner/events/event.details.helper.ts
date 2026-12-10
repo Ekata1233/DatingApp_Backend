@@ -975,6 +975,7 @@ export const enrichEventDetails = async (
 export const getWhosJoining = async (
   eventId: string,
   eventDateId: string,
+  { includeTicketCounts = false } = {},
 ) => {
   const now = new Date();
 
@@ -990,7 +991,7 @@ export const getWhosJoining = async (
       },
     },
 
-    distinct: ["userId"],
+    distinct: includeTicketCounts ? undefined : ["userId"],
 
     orderBy: [
       {
@@ -1003,6 +1004,11 @@ export const getWhosJoining = async (
 
     select: {
       userId: true,
+
+      tickets: includeTicketCounts && {
+        where: bookedTicketWhere,
+        select: { ticketType: true },
+      },
 
       user: {
         select: {
@@ -1062,17 +1068,37 @@ export const getWhosJoining = async (
     },
   });
 
-  const users = bookings.map((booking) => ({
-    userId: booking.user.id,
+  const usersById = new Map<string, {
+    userId: string;
+    fullName: (typeof bookings)[number]["user"]["full_name"];
+    photoUrl: string | null;
+    isGovernmentIdVerified: boolean;
+    ticketCounts?: Record<TicketType, number>;
+  }>();
 
-    fullName: booking.user.full_name,
+  for (const booking of bookings) {
+    let user = usersById.get(booking.userId);
+    if (!user) {
+      user = {
+        userId: booking.user.id,
+        fullName: booking.user.full_name,
+        photoUrl: booking.user.photos[0]?.media_url ?? null,
+        isGovernmentIdVerified: booking.user.verifications.length > 0,
+        ...(includeTicketCounts && {
+          ticketCounts: { MEN: 0, WOMEN: 0, OTHER: 0, COUPLE: 0 },
+        }),
+      };
+      usersById.set(booking.userId, user);
+    }
 
-    photoUrl:
-      booking.user.photos[0]?.media_url ?? null,
+    if (user.ticketCounts) {
+      for (const ticket of booking.tickets) {
+        user.ticketCounts[ticket.ticketType]++;
+      }
+    }
+  }
 
-    isGovernmentIdVerified:
-      booking.user.verifications.length > 0,
-  }));
+  const users = [...usersById.values()];
 
   return {
     totalBookedUsers: users.length,
