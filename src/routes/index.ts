@@ -291,6 +291,7 @@ import organizerProfileRoutes from "../features/event-partner/organizer-manageme
 import userEventReortRoutes from "../features/user/event-reports/eventReport.routes"
 import adminEventReportRoutes from "../features/admin/event-reports/adminEventReport.routes"
 import profileSummaryRoutes from "../features/event-partner/host-management/host-summary/hostSummary.route"
+import hostProfileRoutes from "../features/event-partner/host-management/host-profile/hostProfile.routes"
 import adminEventAfterRoutes from "../features/admin/events/event-after/adminEventAfter.routes"
 import organizerAdminRoutes from "../features/admin/organizer/organizer.routes"
 
@@ -309,7 +310,7 @@ router.use("/event/hosts", hostOnboardingRoutes)
 router.use("/event/hosts/onboarding", scopedHostOnboardingRoutes);
 router.use("/event-partner", orgnizerPanVerificationRoutes , orgnizerGSTVerificationRoutes)
 
-router.use("/event-partner/host-management", hostEventRoutes, profileSummaryRoutes)
+router.use("/event-partner/host-management", hostEventRoutes, profileSummaryRoutes, hostProfileRoutes)
 router.use("/event-partner",eventCategoryRoutes,eventsRoutes,partnerEventReviewRoutes)
 router.use("/event-partner",calculateRevenueRoutes)
 
