@@ -28,6 +28,7 @@ const bookingSelect = {
   status: true,
   paymentStatus: true,
   refundStatus: true,
+  refundAmount: true,
   ticketCount: true,
   ticketAmount: true,
   totalAmount: true,
@@ -166,6 +167,7 @@ function bookingCard(
     ticketCount: row.ticketCount,
     ticketAmount: Number(row.ticketAmount),
     paidAmount: Number(row.paidAmount),
+    refundAmount: row.refundAmount?.toNumber() ?? 0,
     currency: row.payment?.currency ?? "INR",
     // actions: {
     //   entryQr: canAct && hasQr ? { method: "GET", path: `${bookingPath}/payment-success` } : null,
