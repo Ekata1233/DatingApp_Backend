@@ -31,8 +31,8 @@ model EventPartner {
 }
 
 model BusinessDetails {
-  id                       String                     @id @default(uuid()) @db.Uuid
-  partnerId                String                     @db.Uuid
+  id                       String                         @id @default(uuid()) @db.Uuid
+  partnerId                String                         @db.Uuid
   legalName                String?
   tradeName                String?
   brandName                String?
@@ -40,22 +40,22 @@ model BusinessDetails {
   hasGst                   Boolean?
   gstNumber                String?
   gstStatus                String?
-  gstVerificationStatus    PartnerVerificationStatus  @default(NOT_STARTED)
+  gstVerificationStatus    PartnerVerificationStatus      @default(NOT_STARTED)
   gstVerifiedAt            DateTime?
   registeredSince          DateTime?
   panNumberEncrypted       String?
-  panLastFour              String?                    @db.VarChar(4)
+  panLastFour              String?                        @db.VarChar(4)
   panName                  String?
   panStatus                String?
   panCategory              String?
-  panVerificationStatus    PartnerVerificationStatus  @default(NOT_STARTED)
+  panVerificationStatus    PartnerVerificationStatus      @default(NOT_STARTED)
   panVerifiedAt            DateTime?
   isAadhaarLinked          Boolean?
   registrationType         RegistrationType?
   registrationNumber       String?
   incorporationDate        DateTime?
   companyStatus            String?
-  mcaVerificationStatus    PartnerVerificationStatus  @default(NOT_STARTED)
+  mcaVerificationStatus    PartnerVerificationStatus      @default(NOT_STARTED)
   mcaVerifiedAt            DateTime?
   directorsOrPartners      Json?
   principalPlace           String?
@@ -66,7 +66,7 @@ model BusinessDetails {
   isMcaNameMatched         Boolean?
   partnershipDeedKey       String?
   authorizationDocumentKey String?
-  authorizationStatus      PartnerVerificationStatus  @default(NOT_STARTED)
+  authorizationStatus      PartnerVerificationStatus      @default(NOT_STARTED)
   businessConfirmedAt      DateTime?
   logoUrl                  String?
   coverPhotoUrl            String?
@@ -75,19 +75,19 @@ model BusinessDetails {
   instagramUrl             String?
   website                  String?
   hostingSince             String?
-  onboardingStep           OrganizerStep              @default(PERSONAL_DETAILS)
-  onboardingCompleted      Boolean                    @default(false)
-  status                   BusinessStatus             @default(DRAFT)
+  onboardingStep           OrganizerStep                  @default(PERSONAL_DETAILS)
+  onboardingCompleted      Boolean                        @default(false)
+  status                   BusinessStatus                 @default(DRAFT)
   submittedAt              DateTime?
   approvedAt               DateTime?
   activatedAt              DateTime?
   rejectedAt               DateTime?
   rejectionReason          String?
-  createdAt                DateTime                   @default(now())
-  updatedAt                DateTime                   @updatedAt
+  createdAt                DateTime                       @default(now())
+  updatedAt                DateTime                       @updatedAt
   events                   Event[]
   bankDetails              BankDetails[]
-  partner                  EventPartner               @relation(fields: [partnerId], references: [id])
+  partner                  EventPartner                   @relation(fields: [partnerId], references: [id])
   hosts                    Host[]
   agreements               PartnerAgreement[]
   consents                 PartnerConsent[]
@@ -99,6 +99,7 @@ model BusinessDetails {
   yourEvents               YourEvents?
   organizerNotifications   OrganizerNotification[]
   organizerAttentions      OrganizerAttention[]
+  registrationDocuments    BusinessRegistrationDocument[]
 
   @@index([partnerId, status])
   @@index([gstNumber])
@@ -316,6 +317,12 @@ model Host {
   gender                    HostGender?
   photoUrl                  String?
   languages                 String[]                     @default([])
+  about                     String?                      @db.VarChar(200)
+  hostingExperience         HostingExperience?
+  eventsHostedCount         Int?
+  skills                    HostSkill[]                  @default([])
+  portfolioPhotos           String[]                     @default([])
+  portfolioLink             String?
   invitationTokenHash       String?                      @unique
   invitedAt                 DateTime                     @default(now())
   invitationExpiresAt       DateTime
@@ -678,6 +685,67 @@ model OrganizerAttention {
   @@map("organizer_attentions")
 }
 
+model BusinessRegistrationDocument {
+  id         String @id @default(uuid()) @db.Uuid
+  businessId String @db.Uuid
+
+  // Registration information
+  documentType       BusinessRegistrationDocumentType
+  registrationNumber String
+
+  // PDF document
+  documentKey  String
+  documentName String?
+  documentSize Int?
+
+  // Verified business information
+  registeredName String?
+  registeredAt   DateTime?
+
+  // Verification status
+  status BusinessDocumentVerificationStatus @default(PENDING)
+
+  // Additional verified information
+  verificationDetails Json?
+
+  // Admin verification
+  verifiedById    String?   @db.Uuid
+  verifiedAt      DateTime?
+  rejectionReason String?   @db.Text
+  adminNote       String?   @db.Text
+
+  // Timestamps
+  submittedAt DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  business BusinessDetails @relation(fields: [businessId], references: [id], onDelete: Restrict)
+
+  @@unique([businessId, documentType])
+  @@index([status, submittedAt])
+  @@index([documentType, registrationNumber])
+  @@map("business_registration_documents")
+}
+
+enum HostingExperience {
+  NEW_TO_HOSTING
+  UNDER_ONE_YEAR
+  ONE_TO_THREE_YEARS
+  THREE_PLUS_YEARS
+}
+
+enum HostSkill {
+  ICEBREAKERS_AND_GAMES
+  ANCHORING_MC
+  TREK_LEAD
+  FIRST_AID_CERTIFIED
+  PHOTOGRAPHY
+  MUSIC_DJ
+  TRAVEL_PLANNING
+  LANGUAGES_AND_CULTURE
+}
+
 enum OrganizerAttentionType {
   EVENT_CHANGES_REQUESTED
   EVENT_SETUP_INCOMPLETE
@@ -921,4 +989,17 @@ enum PartnerGovernmentIdAttemptStatus {
   REJECTED
   FAILED
   EXPIRED
+}
+
+enum BusinessRegistrationDocumentType {
+  CIN
+  LLPIN
+  UDYAM
+}
+
+enum BusinessDocumentVerificationStatus {
+  PENDING
+  UNDER_REVIEW
+  VERIFIED
+  REJECTED
 }

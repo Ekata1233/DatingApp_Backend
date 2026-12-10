@@ -1,46 +1,43 @@
-import {
-  Router,
-  RequestHandler,
-} from "express";
+import { Router } from "express";
+
 
 import {
   submitRegistrationDocumentController,
   getRegistrationDocumentsController,
   getRegistrationDocumentDetailsController,
 } from "./businessRegistration.controller";
+import { partnerAuthMiddleware } from "../../../middleware/partnerAuth.middleware";
+
+const router = Router();
 
 // ==========================================
-// ORGANIZER REGISTRATION ROUTES
+// SUBMIT REGISTRATION DOCUMENT
 // ==========================================
 
-export const createBusinessRegistrationRouter = (
-  partnerAuthMiddleware: RequestHandler,
-) => {
-  const router = Router();
+router.post(
+  "/business/registration/submit",
+  partnerAuthMiddleware,
+  submitRegistrationDocumentController,
+);
 
-  router.post(
-    "/business/registration/submit",
+// ==========================================
+// GET ALL REGISTRATION DOCUMENTS
+// ==========================================
 
-    partnerAuthMiddleware,
+router.get(
+  "/business/registration/get-all",
+  partnerAuthMiddleware,
+  getRegistrationDocumentsController,
+);
 
-    submitRegistrationDocumentController,
-  );
+// ==========================================
+// GET REGISTRATION DOCUMENT DETAILS
+// ==========================================
 
-  router.get(
-    "/business/registration/get-all",
+router.get(
+  "/business/registration/:documentId/get",
+  partnerAuthMiddleware,
+  getRegistrationDocumentDetailsController,
+);
 
-    partnerAuthMiddleware,
-
-    getRegistrationDocumentsController,
-  );
-
-  router.get(
-    "/business/registration/:documentId/get",
-
-    partnerAuthMiddleware,
-
-    getRegistrationDocumentDetailsController,
-  );
-
-  return router;
-};
+export default router;

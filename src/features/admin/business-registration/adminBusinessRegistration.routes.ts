@@ -1,7 +1,4 @@
-import {
-  Router,
-  RequestHandler,
-} from "express";
+import { Router } from "express";
 
 import {
   getAdminRegistrationDocumentsController,
@@ -9,38 +6,33 @@ import {
   reviewRegistrationDocumentController,
 } from "./adminBusinessRegistration.controller";
 
+const router = Router();
+
 // ==========================================
-// ADMIN REGISTRATION ROUTES
+// GET ALL REGISTRATION DOCUMENTS
 // ==========================================
 
-export const createAdminBusinessRegistrationRouter = (
-  adminAuthMiddleware: RequestHandler,
-) => {
-  const router = Router();
+router.get(
+  "/business-registration/get-all",
+  getAdminRegistrationDocumentsController,
+);
 
-  router.get(
-    "/business-registration/get-all",
+// ==========================================
+// GET REGISTRATION DOCUMENT DETAILS
+// ==========================================
 
-    adminAuthMiddleware,
+router.get(
+  "/business-registration/:documentId/get",
+  getAdminRegistrationDocumentDetailsController,
+);
 
-    getAdminRegistrationDocumentsController,
-  );
+// ==========================================
+// REVIEW REGISTRATION DOCUMENT
+// ==========================================
 
-  router.get(
-    "/business-registration/:documentId/get",
+router.patch(
+  "/business-registration/:documentId/review",
+  reviewRegistrationDocumentController,
+);
 
-    adminAuthMiddleware,
-
-    getAdminRegistrationDocumentDetailsController,
-  );
-
-  router.patch(
-    "/business-registration/:documentId/review",
-
-    adminAuthMiddleware,
-
-    reviewRegistrationDocumentController,
-  );
-
-  return router;
-};
+export default router;

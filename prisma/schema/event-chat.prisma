@@ -1,0 +1,58 @@
+enum EventChatRole {
+  ORGANIZER
+  HOST
+  USER
+}
+
+enum EventChatKind {
+  GROUP
+  DIRECT
+}
+
+model EventChatConversation {
+  id          String             @id @default(uuid()) @db.Uuid
+  eventDateId String             @db.Uuid
+  kind        EventChatKind
+  key         String
+  firstRole   EventChatRole?
+  firstId     String?            @db.Uuid
+  secondRole  EventChatRole?
+  secondId    String?            @db.Uuid
+  createdAt   DateTime           @default(now())
+  eventDate   EventDate          @relation(fields: [eventDateId], references: [id], onDelete: Cascade)
+  messages    EventChatMessage[]
+  reads       EventChatRead[]
+
+  @@unique([eventDateId, key])
+  @@map("event_chat_conversations")
+}
+
+model EventChatMessage {
+  id             Int                   @id @default(autoincrement())
+  conversationId String                @db.Uuid
+  senderRole     EventChatRole
+  senderId       String                @db.Uuid
+  clientId       String                @db.Uuid
+  text           String                @db.VarChar(4000)
+  createdAt      DateTime              @default(now())
+  removedAt      DateTime?
+  removedByRole  EventChatRole?
+  removedById    String?               @db.Uuid
+  conversation   EventChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, senderRole, senderId, clientId])
+  @@index([conversationId, id])
+  @@map("event_chat_messages")
+}
+
+model EventChatRead {
+  conversationId         String                @db.Uuid
+  actorRole              EventChatRole
+  actorId                String                @db.Uuid
+  lastMessageId          Int?
+  lastDeliveredMessageId Int?
+  conversation           EventChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, actorRole, actorId])
+  @@map("event_chat_reads")
+}

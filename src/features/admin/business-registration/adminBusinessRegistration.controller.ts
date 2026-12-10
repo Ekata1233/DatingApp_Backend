@@ -1,13 +1,4 @@
-import type {
-  Request,
-  Response,
-} from "express";
-
-import { z } from "zod";
-
-import {
-  BusinessRegistrationError,
-} from "../../event-partner/business-registration/businessRegistration.types";
+import type { Request, Response } from "express";
 
 import {
   handleRegistrationError,
@@ -26,42 +17,12 @@ import {
 } from "./adminBusinessRegistration.service";
 
 // ==========================================
-// AUTHENTICATED ADMIN REQUEST
-// ==========================================
-
-type AdminRegistrationRequest = Request & {
-  admin?: {
-    id: string;
-  };
-};
-
-// ==========================================
-// GET ADMIN ID
-// ==========================================
-
-const getAdminId = (req: Request): string => {
-  const admin =
-    (req as AdminRegistrationRequest).admin;
-
-  if (!admin?.id) {
-    throw new BusinessRegistrationError(
-      "Admin authentication required",
-      401,
-    );
-  }
-
-  return z.string().uuid().parse(admin.id);
-};
-
-// ==========================================
 // GET ALL REGISTRATION DOCUMENTS
 // ==========================================
 
 export const getAdminRegistrationDocumentsController =
   async (req: Request, res: Response) => {
     try {
-      getAdminId(req);
-
       const query =
         getAdminRegistrationDocumentsQuerySchema.parse(
           req.query,
@@ -74,10 +35,8 @@ export const getAdminRegistrationDocumentsController =
 
       return res.status(200).json({
         success: true,
-
         message:
           "Registration documents fetched successfully",
-
         data,
       });
     } catch (error) {
@@ -92,8 +51,6 @@ export const getAdminRegistrationDocumentsController =
 export const getAdminRegistrationDocumentDetailsController =
   async (req: Request, res: Response) => {
     try {
-      getAdminId(req);
-
       const documentId =
         adminRegistrationDocumentIdSchema.parse(
           req.params.documentId,
@@ -108,10 +65,8 @@ export const getAdminRegistrationDocumentDetailsController =
 
       return res.status(200).json({
         success: true,
-
         message:
           "Registration document fetched successfully",
-
         data,
       });
     } catch (error) {
@@ -126,8 +81,6 @@ export const getAdminRegistrationDocumentDetailsController =
 export const reviewRegistrationDocumentController =
   async (req: Request, res: Response) => {
     try {
-      const adminId = getAdminId(req);
-
       const documentId =
         adminRegistrationDocumentIdSchema.parse(
           req.params.documentId,
@@ -141,7 +94,7 @@ export const reviewRegistrationDocumentController =
       const data =
         await reviewRegistrationDocumentService(
           documentId,
-          adminId,
+          null,
           input,
         );
 
@@ -158,9 +111,7 @@ export const reviewRegistrationDocumentController =
 
       return res.status(200).json({
         success: true,
-
         message: messages[input.status],
-
         data,
       });
     } catch (error) {

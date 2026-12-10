@@ -205,12 +205,13 @@ model EventDate {
 
   reviews             EventReview[]
   bookings            EventBooking[]
+  chatConversations   EventChatConversation[]
   ticketInventories   EventTicketInventory[]
   eventWaitlists      EventWaitlist[]
   businessReviews     BusinessReview[]
   reports             EventReport[]
   organizerAttentions OrganizerAttention[]
-  reactivation        EventReactivation?     @relation(fields: [reactivationId], references: [id], onDelete: Restrict)
+  reactivation        EventReactivation?      @relation(fields: [reactivationId], references: [id], onDelete: Restrict)
 
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt

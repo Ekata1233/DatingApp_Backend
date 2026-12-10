@@ -265,7 +265,7 @@ export const getAdminRegistrationDocumentDetailsService =
 export const reviewRegistrationDocumentService =
   async (
     documentId: string,
-    adminId: string,
+    adminId: string | null,
     input: ReviewRegistrationDocumentInput,
   ) => {
     return prisma.$transaction(

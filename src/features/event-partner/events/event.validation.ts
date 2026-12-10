@@ -325,6 +325,8 @@ export const getEventsQuerySchema = z.object({
 
   categoryId: uuid.optional(),
 
+  city: z.string().trim().min(1).optional(),
+
   // Event status filter
   status: z.nativeEnum(EventStatus).optional(),
 
