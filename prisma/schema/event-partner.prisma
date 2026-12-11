@@ -100,6 +100,7 @@ model BusinessDetails {
   organizerNotifications   OrganizerNotification[]
   organizerAttentions      OrganizerAttention[]
   registrationDocuments    BusinessRegistrationDocument[]
+  organizerAgreement       OrganizerAgreement?
 
   @@index([partnerId, status])
   @@index([gstNumber])
@@ -119,8 +120,9 @@ model OrganizerNotification {
   readAt     DateTime?
   createdAt  DateTime                  @default(now())
 
-  partner  EventPartner    @relation(fields: [partnerId], references: [id], onDelete: Cascade)
-  business BusinessDetails @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  partner             EventPartner         @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  business            BusinessDetails      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  organizerAgreements OrganizerAgreement[]
 
   @@index([partnerId, businessId, createdAt])
   @@index([partnerId, businessId, readAt])
@@ -451,46 +453,6 @@ model PartnerConsent {
   @@map("partner_consents")
 }
 
-model PartnerAgreement {
-  id                    String                    @id @default(uuid()) @db.Uuid
-  businessId            String                    @db.Uuid
-  signerId              String                    @db.Uuid
-  agreementNumber       String                    @unique
-  agreementVersion      String
-  businessLegalName     String
-  signerName            String
-  signerDesignation     RepresentativeDesignation
-  commissionPercentage  Decimal                   @db.Decimal(5, 2)
-  commissionGst         Decimal                   @db.Decimal(5, 2)
-  tdsPercentage         Decimal                   @db.Decimal(5, 2)
-  payoutCycle           PayoutCycle
-  payoutDelayDays       Int
-  terminationNoticeDays Int
-  signatureMethod       SignatureMethod?
-  esignProvider         String?
-  esignTransactionId    String?
-  esignReferenceId      String?
-  unsignedDocumentKey   String?
-  unsignedDocumentHash  String?
-  signedDocumentKey     String?
-  signedDocumentHash    String?
-  status                AgreementStatus           @default(PENDING)
-  signedAt              DateTime?
-  effectiveFrom         DateTime?
-  expiresAt             DateTime?
-  terminatedAt          DateTime?
-  failureReason         String?
-  createdAt             DateTime                  @default(now())
-  updatedAt             DateTime                  @updatedAt
-  business              BusinessDetails           @relation(fields: [businessId], references: [id])
-  signer                EventPartner              @relation(fields: [signerId], references: [id])
-
-  @@unique([esignProvider, esignTransactionId])
-  @@index([businessId, status])
-  @@index([signerId])
-  @@map("partner_agreements")
-}
-
 model BankDetails {
   id                     String                    @id @default(uuid()) @db.Uuid
   businessId             String                    @db.Uuid
@@ -726,6 +688,114 @@ model BusinessRegistrationDocument {
   @@index([status, submittedAt])
   @@index([documentType, registrationNumber])
   @@map("business_registration_documents")
+}
+
+enum PartnerSupportContactType {
+  PARTNER_MANAGER
+  EMERGENCY
+}
+
+model PartnerSupportContact {
+  id            String                    @id @default(uuid())
+  type          PartnerSupportContactType @unique
+  title         String
+  contactName   String?
+  phoneNumber   String
+  countryCode   String                    @default("+91")
+  availableDays String?
+  availableTime String?
+  description   String?
+  is24x7        Boolean                   @default(false)
+  isActive      Boolean                   @default(true)
+  sortOrder     Int                       @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("partner_support_contacts")
+}
+
+model OrganizerAgreement {
+  id          String @id @default(uuid()) @db.Uuid
+  partnerId   String @db.Uuid
+  businessId  String @unique @db.Uuid
+  agreementId String
+
+  title             String
+  content           String @db.Text
+  businessLegalName String
+
+  // Original Agreement PDF
+  originalPdfUrl    String
+  originalPdfFileId String
+  originalPdfHash   String
+
+  // Signed Agreement PDF
+  signedPdfUrl    String?
+  signedPdfFileId String?
+  signedPdfHash   String?
+
+  // Signing Details
+  signingMethod        AgreementSigningMethod?
+  signatoryName        String?
+  designation          String?
+  hasAcceptedAgreement Boolean                 @default(false)
+  acceptedAt           DateTime?
+
+  // Admin Verification
+  status          OrganizerAgreementStatus @default(PENDING)
+  rejectionReason String?                  @db.Text
+  adminRemarks    String?                  @db.Text
+  submittedAt     DateTime?
+  verifiedAt      DateTime?
+  verifiedBy      String?
+
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  business                BusinessDetails        @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  agreement               PartnerAgreement       @relation(fields: [agreementId], references: [id], onDelete: Restrict)
+  OrganizerNotification   OrganizerNotification? @relation(fields: [organizerNotificationId], references: [id])
+  organizerNotificationId String?                @db.Uuid
+
+  @@index([partnerId])
+  @@index([status, submittedAt])
+  @@index([agreementId])
+  @@map("organizer_agreements")
+}
+
+model PartnerAgreement {
+  id       String  @id @default(uuid())
+  key      String  @unique
+  title    String
+  content  String  @db.Text
+  isActive Boolean @default(true)
+
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+  EventPartner       EventPartner?        @relation(fields: [eventPartnerId], references: [id])
+  eventPartnerId     String?              @db.Uuid
+  BusinessDetails    BusinessDetails?     @relation(fields: [businessDetailsId], references: [id])
+  businessDetailsId  String?              @db.Uuid
+  OrganizerAgreement OrganizerAgreement[]
+
+  @@map("partner_agreements")
+}
+
+enum OrganizerAgreementStatus {
+  PENDING
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+}
+
+enum AgreementSigningMethod {
+  AADHAAR_ESIGN
+  MANUAL_SIGNATURE
+  DSC
 }
 
 enum HostingExperience {
