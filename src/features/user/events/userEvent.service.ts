@@ -335,6 +335,7 @@ export const getAllUserEventsService = async (
 const {
   type = "all",
   search,
+  city,
     categoryId,
   when = "any",
   budget = "any",
@@ -423,6 +424,7 @@ const { events, total } =
 
     {
       search,
+      city,
 
       categoryId,
 

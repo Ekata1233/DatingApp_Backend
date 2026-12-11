@@ -113,8 +113,21 @@ export async function getMyTickets(userId: string, query: MyTicketsQuery) {
           where: bookingFilters[tab],
           ...paging,
           orderBy: [{ eventDate: { startDateTime: tab === "upcoming" ? "asc" : "desc" } }, { id: "asc" }],
-          select: bookingSelect,
-        }).then((rows) => rows.map((row) => bookingCard(row, tab, now))),
+          select: tab === "past"
+            ? {
+                ...bookingSelect,
+                eventDate: {
+                  select: {
+                    ...dateSelect,
+                    reviews: { where: { userId }, select: { rating: true } },
+                  },
+                },
+              }
+            : bookingSelect,
+        }).then((rows) => rows.map((row) => ({
+          ...bookingCard(row, tab, now),
+          ...("reviews" in row.eventDate ? { rating: row.eventDate.reviews[0]?.rating ?? null } : {}),
+        }))),
   ]);
   const counts = { upcoming: upcomingCount, past: pastCount, waitlist: waitlistCount, cancelled: cancelledCount };
 

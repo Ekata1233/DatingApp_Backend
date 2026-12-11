@@ -66,6 +66,7 @@ export type UserEventSortBy =
 export type UserEventFilters = Pick<
   GetUserEventsQuery,
   | "search"
+  | "city"
   | "categoryId"
   | "when"
   | "budget"

@@ -378,6 +378,7 @@ export const findUserPublishedEvents = async (
 
   const {
     search,
+    city,
     categoryId,
     when,
     budget,
@@ -422,6 +423,28 @@ export const findUserPublishedEvents = async (
     deletedAt: null,
 
     visibility: { in: allowedVisibilities },
+
+    ...(city
+      ? {
+          OR: [
+            {
+              tripDetails: {
+                is: { pickupCity: { equals: city, mode: "insensitive" } },
+              },
+            },
+            {
+              venue: {
+                is: {
+                  fullAddress: {
+                    contains: city.replace(/[\\%_]/g, "\\$&"),
+                    mode: "insensitive",
+                  },
+                },
+              },
+            },
+          ],
+        }
+      : {}),
 
     // SINGLE DAY / MULTI DAY FILTER
 

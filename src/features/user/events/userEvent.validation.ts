@@ -10,6 +10,7 @@ export const getUserEventsQuerySchema = z.object({
 
   // Search
   search: z.string().trim().max(100).optional(),
+  city: z.string().trim().min(1).max(100).optional(),
 
   // Category filter - NEW
   categoryId: z
