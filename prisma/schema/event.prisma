@@ -14,6 +14,9 @@ model Event {
   tagline           String?
   about             String?
   visibility        EventVisibility?
+  // Trending Event - Admin Controlled
+  isTrending        Boolean            @default(false)
+  trendingAt        DateTime?
 
   // Step 2 - Photos
   highlightsCaption String?
@@ -84,7 +87,7 @@ model Event {
   hostSpeciality      String?
   hostLanguages       String[]   @default([])
   hostMessage         String?
-  afterEventLine      String?
+  afterEventLine      String[]   @default([])
 
   // Cancellation
   cancellationPolicy      EventCancellationPolicy?
@@ -103,24 +106,33 @@ model Event {
   safetyOptions EventSafetyOption[] @default([])
 
   // Draft & Submission
-  status          EventStatus @default(DRAFT)
-  currentStep     Int         @default(1)
-  completedSteps  Int[]       @default([])
-  submittedAt     DateTime?
-  approvedAt      DateTime?
-  publishedAt     DateTime?
-  rejectionReason String?
-  isDeleted       Boolean     @default(false)
+  status              EventStatus          @default(DRAFT)
+  currentStep         Int                  @default(1)
+  completedSteps      Int[]                @default([])
+  submittedAt         DateTime?
+  approvedAt          DateTime?
+  publishedAt         DateTime?
+  rejectionReason     String?
+  eventReactiveStatus EventReactiveStatus?
+  organizerVenueId    String?              @db.Uuid
+  isDeleted           Boolean              @default(false)
+  cancelledAt         DateTime?
+  cancellationReason  String?
 
   // Relations
-  photos      EventPhoto[]
-  dates       EventDate[]
-  venue       EventVenue?
-  experience  EventExperience[]
-  tripDetails TripDetails?
-  faqs        EventFAQ[]
-  hosts       EventHost[]
-  bookings    EventBooking[]
+  photos          EventPhoto[]
+  dates           EventDate[]
+  venue           EventVenue?
+  experience      EventExperience[]
+  tripDetails     TripDetails?
+  faqs            EventFAQ[]
+  hosts           EventHost[]
+  bookings        EventBooking[]
+  reactivations   EventReactivation[]
+  businessReviews BusinessReview[]
+  likes           EventLike[]
+  reports         EventReport[]
+  organizerVenue  OrganizerVenue?     @relation(fields: [organizerVenueId], references: [id], onDelete: Restrict)
 
   // Ratings Summary
   averageRating Decimal @default(0) @db.Decimal(3, 2)
@@ -129,12 +141,20 @@ model Event {
   // Relation
   reviews EventReview[]
 
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
-  deletedAt   DateTime?
-  ChatMessage ChatMessage[]
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  deletedAt           DateTime?
+  pausedAt            DateTime?
+  pauseReason         String?
+  resumedAt           DateTime?
+  expiredAt           DateTime?
+  reactivatedAt       DateTime?
+  completedAt         DateTime?
+  ChatMessage         ChatMessage[]
+  organizerAttentions OrganizerAttention[]
 
   @@index([hostId])
+  @@index([organizerVenueId])
   @@index([businessDetailsId])
   @@index([categoryId])
   @@index([status])
@@ -142,6 +162,8 @@ model Event {
   @@index([eventDurationType, status])
   @@index([businessDetailsId, status, updatedAt])
   @@index([businessDetailsId, deletedAt, status])
+  @@index([eventReactiveStatus])
+  @@index([isTrending, status, trendingAt])
   @@map("events")
 }
 
@@ -162,29 +184,100 @@ model EventPhoto {
 }
 
 model EventDate {
-  id            String    @id @default(uuid()) @db.Uuid
-  eventId       String    @db.Uuid
-  event         Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  startDateTime DateTime
-  endDateTime   DateTime?
-  gateOpensAt   DateTime?
-  timezone      String    @default("Asia/Kolkata")
-
+  id                 String          @id @default(uuid()) @db.Uuid
+  eventId            String          @db.Uuid
+  event              Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  startDateTime      DateTime
+  endDateTime        DateTime?
+  gateOpensAt        DateTime?
+  timezone           String          @default("Asia/Kolkata")
+  // Booking capacity and controls
+  totalGuestCapacity Int?
+  bookingOpensAt     DateTime?
+  bookingClosesAt    DateTime?
+  isBookingEnabled   Boolean         @default(true)
   status             EventDateStatus @default(SCHEDULED)
   isPrimary          Boolean         @default(false)
   isMoreDate         Boolean         @default(false)
   cancelledAt        DateTime?
   cancellationReason String?
+  reactivationId     String?         @db.Uuid
 
-  reviews EventReview[]
+  reviews             EventReview[]
+  bookings            EventBooking[]
+  chatConversations   EventChatConversation[]
+  ticketInventories   EventTicketInventory[]
+  eventWaitlists      EventWaitlist[]
+  businessReviews     BusinessReview[]
+  reports             EventReport[]
+  organizerAttentions OrganizerAttention[]
+  reactivation        EventReactivation?      @relation(fields: [reactivationId], references: [id], onDelete: Restrict)
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  expiredAt   DateTime?
+  completedAt DateTime?
 
   @@unique([eventId, startDateTime])
   @@index([eventId, status])
   @@index([status, startDateTime])
+  @@index([status, endDateTime])
+  @@index([reactivationId, status])
   @@map("event_dates")
+}
+
+model EventReactivation {
+  id                  String                  @id @default(uuid()) @db.Uuid
+  eventId             String                  @db.Uuid
+  event               Event                   @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  status              EventReactiveStatus     @default(DRAFT)
+  previousEventStatus EventStatus
+  // Proposed dates
+  dates               EventReactivationDate[]
+  // Actual published dates
+  publishedDates      EventDate[]
+  // Submission and review
+  submittedAt         DateTime?
+  reviewedAt          DateTime?
+  approvedAt          DateTime?
+  rejectedAt          DateTime?
+  rejectionReason     String?
+  // Publication
+  publishedAt         DateTime?
+  // Lifecycle
+  pausedAt            DateTime?
+  pauseReason         String?
+  expiredAt           DateTime?
+  completedAt         DateTime?
+  cancelledAt         DateTime?
+  cancellationReason  String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([eventId, status])
+  @@index([status, createdAt])
+  @@index([eventId, createdAt])
+  @@map("event_reactivations")
+}
+
+model EventReactivationDate {
+  id             String            @id @default(uuid()) @db.Uuid
+  reactivationId String            @db.Uuid
+  reactivation   EventReactivation @relation(fields: [reactivationId], references: [id], onDelete: Cascade)
+  startDateTime  DateTime
+  endDateTime    DateTime
+  gateOpensAt    DateTime?
+  timezone       String            @default("Asia/Kolkata")
+  isPrimary      Boolean           @default(false)
+  isMoreDate     Boolean           @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([reactivationId, startDateTime])
+  @@index([reactivationId])
+  @@map("event_reactivation_dates")
 }
 
 model EventVenue {
@@ -197,7 +290,7 @@ model EventVenue {
   venueType         VenueType?
   venueCapacity     Int?
   // Venue Card
-  whySpecial        String?
+  whySpecial        String[]   @default([])
   tags              String[]   @default([])
   photoUrl          String?
   // Meeting Details
@@ -266,7 +359,7 @@ model TripDetails {
   // Ride Ops - Host Only
 
   vehiclePhotos   String[]         @default([])
-  vehicle         String
+  vehicle         String?
   vehicleOperator String?
   vehicleModel    String?
   vehicleCapacity Int?
@@ -453,57 +546,329 @@ model EventReview {
 }
 
 model EventBooking {
-  id                  String               @id @default(uuid()) @db.Uuid
-  userId              String               @db.Uuid
-  eventId             String               @db.Uuid
-  bookingNumber       String               @unique @db.VarChar(50)
-  ticketCount         Int                  @default(1)
-  ticketAmount        Decimal              @db.Decimal(10, 2)
-  platformFee         Decimal              @default(0) @db.Decimal(10, 2)
-  gstAmount           Decimal              @default(0) @db.Decimal(10, 2)
-  discountAmount      Decimal              @default(0) @db.Decimal(10, 2)
-  couponCode          String?              @db.VarChar(50)
-  totalAmount         Decimal              @db.Decimal(10, 2)
-  paidAmount          Decimal              @default(0) @db.Decimal(10, 2)
-  status              EventBookingStatus   @default(PENDING)
-  paymentId           String?              @unique @db.Uuid
-  createdAt           DateTime             @default(now())
-  updatedAt           DateTime             @updatedAt
-  cancellationComment String?              @db.VarChar(500)
-  cancellationReason  String?              @db.VarChar(100)
-  cancelledAt         DateTime?
-  refundAmount        Decimal?             @db.Decimal(10, 2)
-  refundEligible      Boolean?
-  refundReason        String?
-  refundReferenceId   String?              @db.VarChar(255)
-  refundRequestedAt   DateTime?
-  refundedAt          DateTime?
-  event               Event                @relation(fields: [eventId], references: [id])
-  payment             Payment?             @relation(fields: [paymentId], references: [id])
-  user                User                 @relation(fields: [userId], references: [id])
-  tickets             EventBookingTicket[]
+  id                   String                    @id @default(uuid()) @db.Uuid
+  userId               String                    @db.Uuid
+  eventId              String                    @db.Uuid
+  bookingNumber        String                    @unique @db.VarChar(50)
+  ticketCount          Int                       @default(1)
+  ticketAmount         Decimal                   @db.Decimal(10, 2)
+  platformFee          Decimal                   @default(0) @db.Decimal(10, 2)
+  gstAmount            Decimal                   @default(0) @db.Decimal(10, 2)
+  discountAmount       Decimal                   @default(0) @db.Decimal(10, 2)
+  couponCode           String?                   @db.VarChar(50)
+  totalAmount          Decimal                   @db.Decimal(10, 2)
+  paidAmount           Decimal                   @default(0) @db.Decimal(10, 2)
+  paymentStatus        EventBookingPaymentStatus @default(UNPAID)
+  status               EventBookingStatus        @default(PENDING)
+  paymentId            String?                   @unique @db.Uuid
+  bookingSource        EventBookingSource        @default(MOBILE_APP)
+  confirmedAt          DateTime?
+  expiresAt            DateTime?
+  expiredAt            DateTime?
+  completedAt          DateTime?
+  createdAt            DateTime                  @default(now())
+  updatedAt            DateTime                  @updatedAt
+  cancellationComment  String?                   @db.VarChar(500)
+  cancellationReason   String?                   @db.VarChar(100)
+  // Cancellation refund details
+  refundMethod         EventRefundMethod?
+  refundPercentage     Decimal?                  @db.Decimal(5, 2)
+  cancellationCharge   Decimal?                  @db.Decimal(10, 2)
+  refundPayoutMethodId String?                   @db.Uuid
+  refundProcessedById  String?                   @db.Uuid
+  refundProcessedAt    DateTime?
+  refundAdminNote      String?                   @db.Text
+  cancelledAt          DateTime?
+  eventSnapshot        Json?
+  pricingSnapshot      Json?
+  policySnapshot       Json?
+  // Terms acceptance
+  termsAcceptedAt      DateTime?
+  // Duplicate booking prevention
+  idempotencyKey       String?                   @unique
+  refundAmount         Decimal?                  @db.Decimal(10, 2)
+  refundEligible       Boolean?
+  refundReason         String?
+  refundReferenceId    String?                   @db.VarChar(255)
+  refundRequestedAt    DateTime?
+  refundedAt           DateTime?
+  refundStatus         EventBookingRefundStatus  @default(NOT_REQUESTED)
+  event                Event                     @relation(fields: [eventId], references: [id])
+  payment              Payment?                  @relation(fields: [paymentId], references: [id])
+  user                 User                      @relation(fields: [userId], references: [id])
+  eventDateId          String                    @db.Uuid
+  eventDate            EventDate                 @relation(fields: [eventDateId], references: [id], onDelete: Restrict)
+  tickets              EventBookingTicket[]
+  histories            EventBookingHistory[]
+  businessReviews      BusinessReview[]
+  reports              EventReport[]
+  waitlist             EventWaitlist?
 
   @@index([userId])
   @@index([eventId])
   @@index([status])
-  @@index([bookingNumber])
+  @@index([eventDateId, status])
+  @@index([userId, status, createdAt])
+  @@index([eventDateId, paymentStatus])
+  @@index([status, expiresAt])
+  @@index([createdAt])
+  @@index([refundMethod, refundStatus])
+  @@index([refundStatus, refundRequestedAt])
 }
 
 model EventBookingTicket {
-  id           String            @id @default(uuid()) @db.Uuid
-  bookingId    String            @db.Uuid
-  ticketId     String            @unique @db.VarChar(50)
-  ticketType   EventTicketType
-  ticketAmount Decimal           @db.Decimal(10, 2)
-  qrCodeUrl    String?
-  status       EventTicketStatus @default(PENDING)
-  createdAt    DateTime          @default(now())
-  updatedAt    DateTime          @updatedAt
-  booking      EventBooking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  id                 String                 @id @default(uuid()) @db.Uuid
+  bookingId          String                 @db.Uuid
+  ticketId           String                 @unique @db.VarChar(50)
+  ticketType         EventTicketType
+  ticketAmount       Decimal                @db.Decimal(10, 2)
+  qrCodeUrl          String?
+  status             EventTicketStatus      @default(PENDING)
+  // Ticket pricing snapshot
+  basePrice          Decimal?               @db.Decimal(10, 2)
+  discountAmount     Decimal                @default(0) @db.Decimal(10, 2)
+  platformFee        Decimal                @default(0) @db.Decimal(10, 2)
+  gstAmount          Decimal                @default(0) @db.Decimal(10, 2)
+  totalAmount        Decimal?               @db.Decimal(10, 2)
+  // Number of guests covered by this ticket
+  guestCount         Int                    @default(1)
+  // Ticket security
+  qrTokenHash        String?                @unique
+  // Lifecycle
+  issuedAt           DateTime?
+  cancelledAt        DateTime?
+  checkedInAt        DateTime?
+  checkedOutAt       DateTime?
+  // Cancellation
+  cancellationReason String?
+  cancelledById      String?                @db.Uuid
+  cancelledByType    EventBookingActorType?
+  // Refund summary
+  refundedAmount     Decimal                @default(0) @db.Decimal(10, 2)
+  guests             EventBookingGuest[]
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+  booking            EventBooking           @relation(fields: [bookingId], references: [id], onDelete: Restrict)
 
   @@index([bookingId])
   @@index([ticketType])
   @@index([status])
+}
+
+enum EventTicketStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  CHECKED_IN
+  CHECKED_OUT
+  ATTENDED
+  NO_SHOW
+  EXPIRED
+}
+
+model EventBookingHistory {
+  id             String                @id @default(uuid()) @db.Uuid
+  bookingId      String                @db.Uuid
+  booking        EventBooking          @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  action         String
+  previousStatus EventBookingStatus?
+  newStatus      EventBookingStatus?
+  actorType      EventBookingActorType
+  actorId        String?               @db.Uuid
+  reason         String?
+  description    String?               @db.Text
+  previousData   Json?
+  newData        Json?
+  metadata       Json?
+
+  createdAt DateTime @default(now())
+
+  @@index([bookingId, createdAt])
+  @@index([actorType, actorId])
+  @@map("event_booking_histories")
+}
+
+model EventTicketInventory {
+  id                 String          @id @default(uuid()) @db.Uuid
+  eventDateId        String          @db.Uuid
+  eventDate          EventDate       @relation(fields: [eventDateId], references: [id], onDelete: Restrict)
+  ticketType         EventTicketType
+  totalCapacity      Int
+  reservedQuantity   Int             @default(0)
+  bookedQuantity     Int             @default(0)
+  // Number of guests per ticket
+  guestsPerTicket    Int             @default(1)
+  basePrice          Decimal         @db.Decimal(10, 2)
+  discountPercentage Decimal         @default(0) @db.Decimal(5, 2)
+  sellingPrice       Decimal         @db.Decimal(10, 2)
+  isActive           Boolean         @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([eventDateId, ticketType])
+  @@index([eventDateId, isActive])
+  @@map("event_ticket_inventories")
+}
+
+model EventBookingGuest {
+  id              String @id @default(uuid()) @db.Uuid
+  bookingTicketId String @db.Uuid
+
+  bookingTicket EventBookingTicket @relation(fields: [bookingTicketId], references: [id], onDelete: Restrict)
+
+  userId                String?   @db.Uuid
+  user                  User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  fullName              String
+  email                 String?
+  phoneNumber           String?
+  age                   Int?
+  gender                String?
+  isPrimaryGuest        Boolean   @default(false)
+  // Trip emergency contact
+  emergencyContactName  String?
+  emergencyContactPhone String?
+  // Guest attendance
+  checkedInAt           DateTime?
+  checkedOutAt          DateTime?
+  isNoShow              Boolean   @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([bookingTicketId])
+  @@index([userId])
+  @@map("event_booking_guests")
+}
+
+model EventWaitlist {
+  id          String              @id @default(uuid()) @db.Uuid
+  eventDateId String              @db.Uuid
+  userId      String              @db.Uuid
+  eventDate   EventDate           @relation(fields: [eventDateId], references: [id], onDelete: Restrict)
+  user        User                @relation(fields: [userId], references: [id])
+  ticketType  EventTicketType
+  quantity    Int                 @default(1)
+  status      EventWaitlistStatus @default(WAITING)
+  offeredAt   DateTime?
+  expiresAt   DateTime?
+  convertedAt DateTime?
+  cancelledAt DateTime?
+  bookingId   String?             @unique @db.Uuid
+  booking     EventBooking?       @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Prevent duplicate waitlist entries
+  @@unique([eventDateId, userId, ticketType])
+  // Queue and status management
+  @@index([eventDateId, ticketType, status, createdAt])
+  @@index([eventDateId, status, createdAt])
+  @@index([userId, status])
+  @@index([status, expiresAt])
+  @@map("event_waitlists")
+}
+
+model EventLike {
+  id        String   @id @default(uuid()) @db.Uuid
+  eventId   String   @db.Uuid
+  userId    String   @db.Uuid
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  // One user can like an event only once
+  @@unique([eventId, userId])
+  @@index([userId, createdAt])
+  @@index([eventId, createdAt])
+  @@map("event_likes")
+}
+
+model EventReport {
+  id             String            @id @default(uuid()) @db.Uuid
+  eventId        String            @db.Uuid
+  event          Event             @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  userId         String            @db.Uuid
+  user           User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  eventDateId    String?           @db.Uuid
+  eventDate      EventDate?        @relation(fields: [eventDateId], references: [id], onDelete: Restrict)
+  bookingId      String?           @db.Uuid
+  booking        EventBooking?     @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  reason         EventReportReason
+  description    String?           @db.Text
+  evidencePhotos String[]          @default([])
+  status         EventReportStatus @default(PENDING)
+  adminAction    EventReportAction @default(NONE)
+  adminNote      String?           @db.Text
+  reviewedById   String?           @db.Uuid
+  reviewedAt     DateTime?
+  resolvedAt     DateTime?
+  rejectedAt     DateTime?
+  dismissedAt    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Indexes
+  @@index([eventId, status])
+  @@index([eventDateId, status])
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([reason, status])
+  @@index([bookingId])
+  @@index([reviewedById])
+  @@map("event_reports")
+}
+
+model EventAfter {
+  id                       String  @id @default("GLOBAL")
+  afterEventPrivacyMessage String? @db.Text
+  afterEventSteps          Json    @default("[]")
+  isActive                 Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("event_after")
+}
+
+enum EventReportReason {
+  MISLEADING_INFORMATION
+  FAKE_EVENT
+  SAFETY_CONCERN
+  INAPPROPRIATE_CONTENT
+  HARASSMENT_OR_DISCRIMINATION
+  PAYMENT_ISSUE
+  EVENT_NOT_AS_DESCRIBED
+  SPAM
+  OTHER
+}
+
+enum EventReportStatus {
+  PENDING
+  UNDER_REVIEW
+  RESOLVED
+  REJECTED
+  DISMISSED
+}
+
+enum EventReportAction {
+  NONE
+  WARN_ORGANIZER
+  REQUEST_EVENT_CHANGES
+  PAUSE_EVENT
+  CANCEL_EVENT_DATE
+  CANCEL_EVENT
+  SUSPEND_ORGANIZER
+}
+
+enum EventWaitlistStatus {
+  WAITING
+  OFFERED
+  CONVERTED
+  EXPIRED
+  CANCELLED
 }
 
 enum EventReviewStatus {
@@ -537,12 +902,15 @@ enum EventStatus {
   REJECTED
   CANCELLED
   COMPLETED
+  PAUSED
+  EXPIRED
 }
 
 enum EventDateStatus {
   SCHEDULED
   CANCELLED
   COMPLETED
+  EXPIRED
 }
 
 enum VenueType {
@@ -651,24 +1019,45 @@ enum EventBookingStatus {
   PENDING
   PAYMENT_PENDING
   CONFIRMED
+  PARTIALLY_CANCELLED
   CANCELLED
+  COMPLETED
+  EXPIRED
   REFUND_PENDING
   REFUNDED
   ATTENDED
-  EXPIRED
+}
+
+enum EventBookingPaymentStatus {
+  UNPAID
+  PROCESSING
+  PARTIALLY_PAID
+  PAID
+  FAILED
+}
+
+enum EventBookingRefundStatus {
+  NOT_REQUESTED
+  REQUESTED
+  PROCESSING
+  PARTIALLY_REFUNDED
+  REFUNDED
+  FAILED
+  REJECTED
+}
+
+enum EventBookingSource {
+  MOBILE_APP
+  WEBSITE
+  ORGANIZER
+  ADMIN
 }
 
 enum EventTicketType {
   MEN
   WOMEN
   OTHER
-}
-
-enum EventTicketStatus {
-  PENDING
-  CONFIRMED
-  CANCELLED
-  ATTENDED
+  COUPLE
 }
 
 enum EventAvailabilityStatus {
@@ -676,4 +1065,31 @@ enum EventAvailabilityStatus {
   LIVE
   SOLD_OUT
   CANCELLED
+}
+
+enum EventReactiveStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  PUBLISHED
+  PAUSED
+  EXPIRED
+  CANCELLED
+  COMPLETED
+}
+
+enum EventBookingActorType {
+  USER
+  ORGANIZER
+  HOST
+  ADMIN
+  SYSTEM
+  PAYMENT_GATEWAY
+}
+
+enum EventRefundMethod {
+  WALLET
+  BANK_TRANSFER
 }

@@ -3,13 +3,16 @@ import {
   Prisma,
 } from "@prisma/client";
 
-
-
 import {
   CreateEventCategoryInput,
   UpdateEventCategoryInput,
 } from "./event-category.types";
+
 import { prisma } from "../../../prisma/prismaClient";
+
+/* ==========================================================
+   SERVICE ERROR
+========================================================== */
 
 export class CategoryServiceError extends Error {
   constructor(
@@ -28,6 +31,11 @@ export class CategoryServiceError extends Error {
 export const createEventCategoryService = async (
   data: CreateEventCategoryInput
 ) => {
+
+  // ==========================================
+  // STEP 1 - CHECK DUPLICATE CATEGORY
+  // ==========================================
+
   const existing = await prisma.eventCategory.findUnique({
     where: {
       value_eventDurationType: {
@@ -44,16 +52,31 @@ export const createEventCategoryService = async (
     );
   }
 
-  return prisma.eventCategory.create({
+  // ==========================================
+  // STEP 2 - CREATE CATEGORY
+  // ==========================================
+
+  const category = await prisma.eventCategory.create({
     data: {
       label: data.label,
+
       value: data.value,
+
       eventDurationType: data.eventDurationType,
+
       icon: data.icon ?? null,
+
+      imageUrl: data.imageUrl ?? null,
+
+      description: data.description ?? null,
+
       sortOrder: data.sortOrder ?? 0,
+
       isActive: data.isActive ?? true,
     },
   });
+
+  return category;
 };
 
 /* ==========================================================
@@ -75,9 +98,18 @@ export const getAllEventCategoriesService = async ({
   eventDurationType,
   isActive,
 }: GetCategoriesParams) => {
+
+  // ==========================================
+  // PAGINATION
+  // ==========================================
+
   const skip = (page - 1) * limit;
 
   const where: Prisma.EventCategoryWhereInput = {};
+
+  // ==========================================
+  // SEARCH FILTER
+  // ==========================================
 
   if (search) {
     where.OR = [
@@ -96,8 +128,11 @@ export const getAllEventCategoriesService = async ({
     ];
   }
 
+  // ==========================================
+  // EVENT DURATION FILTER
+  // ==========================================
+
   if (eventDurationType) {
-    // BOTH categories are also applicable to the selected duration.
     where.eventDurationType =
       eventDurationType === EventDurationType.BOTH
         ? EventDurationType.BOTH
@@ -109,26 +144,44 @@ export const getAllEventCategoriesService = async ({
           };
   }
 
+  // ==========================================
+  // ACTIVE STATUS FILTER
+  // ==========================================
+
   if (isActive !== undefined) {
     where.isActive = isActive;
   }
 
+  // ==========================================
+  // FETCH CATEGORIES
+  // ==========================================
+
   const [categories, total] = await prisma.$transaction([
     prisma.eventCategory.findMany({
       where,
+
       skip,
+
       take: limit,
+
       orderBy: [
         { sortOrder: "asc" },
         { createdAt: "desc" },
       ],
     }),
 
-    prisma.eventCategory.count({ where }),
+    prisma.eventCategory.count({
+      where,
+    }),
   ]);
+
+  // ==========================================
+  // RETURN RESPONSE
+  // ==========================================
 
   return {
     categories,
+
     pagination: {
       page,
       limit,
@@ -147,6 +200,7 @@ export const getAllEventCategoriesService = async ({
 export const getEventCategoryByIdService = async (
   categoryId: string
 ) => {
+
   const category = await prisma.eventCategory.findUnique({
     where: {
       id: categoryId,
@@ -171,15 +225,27 @@ export const updateEventCategoryService = async (
   categoryId: string,
   data: UpdateEventCategoryInput
 ) => {
-  const existing = await getEventCategoryByIdService(
-    categoryId
-  );
+
+  // ==========================================
+  // STEP 1 - CHECK CATEGORY EXISTS
+  // ==========================================
+
+  const existing =
+    await getEventCategoryByIdService(categoryId);
+
+  // ==========================================
+  // STEP 2 - RESOLVE VALUE AND DURATION
+  // ==========================================
 
   const value = data.value ?? existing.value;
 
   const eventDurationType =
     data.eventDurationType ??
     existing.eventDurationType;
+
+  // ==========================================
+  // STEP 3 - CHECK DUPLICATE CATEGORY
+  // ==========================================
 
   const duplicate = await prisma.eventCategory.findUnique({
     where: {
@@ -197,12 +263,62 @@ export const updateEventCategoryService = async (
     );
   }
 
-  return prisma.eventCategory.update({
+  // ==========================================
+  // STEP 4 - PREPARE UPDATE DATA
+  // ==========================================
+
+  const updateData: Prisma.EventCategoryUpdateInput = {};
+
+  if (data.label !== undefined) {
+    updateData.label = data.label;
+  }
+
+  if (data.value !== undefined) {
+    updateData.value = data.value;
+  }
+
+  if (data.eventDurationType !== undefined) {
+    updateData.eventDurationType =
+      data.eventDurationType;
+  }
+
+  if (data.icon !== undefined) {
+    updateData.icon = data.icon;
+  }
+
+  if (data.description !== undefined) {
+    updateData.description = data.description;
+  }
+
+  if (data.sortOrder !== undefined) {
+    updateData.sortOrder = data.sortOrder;
+  }
+
+  if (data.isActive !== undefined) {
+    updateData.isActive = data.isActive;
+  }
+
+  // ==========================================
+  // OPTIONAL IMAGE UPDATE
+  // ==========================================
+
+  if (data.imageUrl !== undefined) {
+    updateData.imageUrl = data.imageUrl;
+  }
+
+  // ==========================================
+  // STEP 5 - UPDATE CATEGORY
+  // ==========================================
+
+  const category = await prisma.eventCategory.update({
     where: {
       id: categoryId,
     },
-    data,
+
+    data: updateData,
   });
+
+  return category;
 };
 
 /* ==========================================================
@@ -212,18 +328,26 @@ export const updateEventCategoryService = async (
 export const deleteEventCategoryService = async (
   categoryId: string
 ) => {
+
+  // ==========================================
+  // STEP 1 - CHECK CATEGORY EXISTS
+  // ==========================================
+
   await getEventCategoryByIdService(categoryId);
 
-  // Prevent deleting categories assigned to existing events.
-const usedCount = await prisma.yourEvents.count({
-  where: {
-    categories: {
-      some: {
-        id: categoryId,
+  // ==========================================
+  // STEP 2 - CHECK CATEGORY USAGE
+  // ==========================================
+
+  const usedCount = await prisma.yourEvents.count({
+    where: {
+      categories: {
+        some: {
+          id: categoryId,
+        },
       },
     },
-  },
-});
+  });
 
   if (usedCount > 0) {
     throw new CategoryServiceError(
@@ -231,6 +355,10 @@ const usedCount = await prisma.yourEvents.count({
       409
     );
   }
+
+  // ==========================================
+  // STEP 3 - DELETE CATEGORY
+  // ==========================================
 
   await prisma.eventCategory.delete({
     where: {

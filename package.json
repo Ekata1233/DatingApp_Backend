@@ -7,6 +7,7 @@
     "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
     "swagger": "ts-node scripts/generate-swagger.ts",
     "build": "npm run swagger && tsc",
+    "build:railway": "npm run swagger && tsc --project tsconfig.build.json",
     "start": "node dist/server.js",
     "postinstall": "prisma generate",
     "worker:dev": "tsx watch src/worker.ts"
@@ -48,10 +49,12 @@
     "node-cron": "^4.6.0",
     "pg": "^8.20.0",
     "prisma": "^5.22.0",
+    "puppeteer": "^26.1.0",
     "qrcode": "^1.5.4",
     "rate-limit-redis": "^6.0.1",
     "razorpay": "^2.9.6",
     "redis": "^5.10.0",
+    "sanitize-html": "^2.18.2",
     "socket.io": "^4.8.3",
     "swagger-jsdoc": "^6.2.8",
     "swagger-ui-dist": "^5.32.0",
@@ -72,10 +75,15 @@
     "@types/node-cron": "^3.0.11",
     "@types/pg": "^8.16.0",
     "@types/qrcode": "^1.5.6",
+    "@types/sanitize-html": "^2.16.2",
     "@types/swagger-jsdoc": "^6.0.4",
     "@types/swagger-ui-express": "^4.1.8",
     "ts-node-dev": "^2.0.0",
     "tsx": "^4.23.12",
     "typescript": "^5.9.3"
+  },
+  "optionalDependencies": {
+    "@ffmpeg-installer/linux-x64": "^4.1.0",
+    "@ffprobe-installer/linux-x64": "^5.2.0"
   }
 }

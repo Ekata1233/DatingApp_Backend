@@ -10,40 +10,46 @@ import {
 
 const router = Router();
 
-/*
-  IMPORTANT:
-  Apply your existing ADMIN authentication and
-  authorization middleware to POST, PATCH and DELETE.
+/* ==========================================================
+   GET ALL CATEGORIES
+========================================================== */
 
-  Do not use organizer-only authentication as a
-  replacement for admin authorization.
-*/
-
-// GET ALL
 router.get(
   "/event-categories/get",
   getAllEventCategoriesController
 );
 
-// GET BY ID
+/* ==========================================================
+   GET CATEGORY BY ID
+========================================================== */
+
 router.get(
   "/event-categories/:categoryId/get",
   getEventCategoryByIdController
 );
 
-// CREATE
+/* ==========================================================
+   CREATE CATEGORY
+========================================================== */
+
 router.post(
   "/event-categories/create",
   createEventCategoryController
 );
 
-// UPDATE
+/* ==========================================================
+   UPDATE CATEGORY
+========================================================== */
+
 router.patch(
   "/event-categories/:categoryId/update",
   updateEventCategoryController
 );
 
-// DELETE
+/* ==========================================================
+   DELETE CATEGORY
+========================================================== */
+
 router.delete(
   "/event-categories/:categoryId/delete",
   deleteEventCategoryController

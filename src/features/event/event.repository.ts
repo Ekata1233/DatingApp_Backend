@@ -1,131 +1,325 @@
-// import { prisma } from "../../prisma/prismaClient";
+import { Prisma } from "@prisma/client";
+import { prisma } from "../../prisma/prismaClient";
 
+// ============================================
+// COMMON BOOKING INCLUDE
+// ============================================
 
-// export const findEventBookingForCancellation = async (
-//   bookingId: string,
-//   userId: string,
-// ) => {
-//   return prisma.eventBooking.findFirst({
-//     where: {
-//       id: bookingId,
-//       userId,
-//     },
+export const eventBookingInclude = {
+  event: {
+    select: {
+      id: true,
+      title: true,
+      tagline: true,
+      eventDurationType: true,
+      tripType: true,
+      priceType: true,
+      status: true,
 
-//     include: {
-//       event: {
-//         select: {
-//           id: true,
-//           title: true,
-//           eventDate: true,
-//           startTime: true,
-//           refundWindow: true,
-//         },
-//       },
+      cancellationPolicy: true,
+      cancellationDescription: true,
+      refundPolicy: true,
+      reschedulingPolicy: true,
 
-//       tickets: {
-//         select: {
-//           id: true,
-//           ticketId: true,
-//           status: true,
-//           ticketAmount: true,
-//         },
-//       },
+      photos: {
+        where: {
+          photoType: "EVENT",
+        },
 
-//       payment: {
-//         select: {
-//           id: true,
-//           payment_id: true,
-//           transactionId: true,
-//           status: true,
-//         },
-//       },
-//     },
-//   });
-// };
+        orderBy: {
+          sortOrder: "asc",
+        },
 
-// type CancelBookingData = {
-//   cancellationReason: string;
-//   cancellationComment?: string | null;
-//   cancelledAt: Date;
+        select: {
+          id: true,
+          photoUrl: true,
+          sortOrder: true,
+        },
+      },
 
-//   refundEligible: boolean;
-//   refundAmount: number;
-//   refundReason?: string | null;
-//   refundRequestedAt?: Date | null;
+      venue: {
+        select: {
+          venueName: true,
+          fullAddress: true,
+          venueType: true,
+          exactMeetingPoint: true,
+          googleMapsLink: true,
+          latitude: true,
+          longitude: true,
+        },
+      },
 
-//   status: "CANCELLED" | "REFUND_PENDING";
-// };
+      tripDetails: {
+        select: {
+          totalDays: true,
+          travelBy: true,
 
-// export const cancelEventBookingRepository = async (
-//   bookingId: string,
-//   data: CancelBookingData,
-// ) => {
-//   return prisma.$transaction(async (tx) => {
-//     const booking = await tx.eventBooking.update({
-//       where: {
-//         id: bookingId,
-//       },
+          pickupCity: true,
+          pickupPoint: true,
+          exactPickupSpot: true,
+          pickupMapsLink: true,
+          pickupLatitude: true,
+          pickupLongitude: true,
 
-//       data: {
-//         cancellationReason: data.cancellationReason,
-//         cancellationComment:
-//           data.cancellationComment ?? null,
+          destinationPlace: true,
+          destinationArea: true,
 
-//         cancelledAt: data.cancelledAt,
+          dropCity: true,
+          dropPoint: true,
+        },
+      },
+    },
+  },
 
-//         refundEligible: data.refundEligible,
-//         refundAmount: data.refundAmount,
+  // Actual booked event date
+  eventDate: {
+    select: {
+      id: true,
+      eventId: true,
+      startDateTime: true,
+      endDateTime: true,
+      gateOpensAt: true,
+      timezone: true,
+      status: true,
+      reactivationId: true,
+      isPrimary: true,
+      isMoreDate: true,
+    },
+  },
 
-//         refundReason: data.refundReason ?? null,
+  payment: {
+    select: {
+      id: true,
+      userId: true,
+      referenceId: true,
+      purpose: true,
+      payment_id: true,
+      transactionId: true,
+      amount: true,
+      currency: true,
+      status: true,
+      paidAt: true,
+      gatewayResponse: true,
+    },
+  },
 
-//         refundRequestedAt:
-//           data.refundRequestedAt ?? null,
+  tickets: {
+  orderBy: [
+    { createdAt: "asc" },
+    { id: "asc" },
+  ],
 
-//         status: data.status,
-//       },
+  select: {
+    id: true,
+    bookingId: true,
+    ticketId: true,
+    ticketType: true,
 
-//       include: {
-//         event: {
-//           select: {
-//             id: true,
-//             title: true,
-//             eventDate: true,
-//             startTime: true,
-//             refundWindow: true,
-//           },
-//         },
+    // Pricing
+    ticketAmount: true,
+    basePrice: true,
+    discountAmount: true,
+    platformFee: true,
+    gstAmount: true,
+    totalAmount: true,
 
-//         tickets: true,
-//       },
-//     });
+    // Guest count
+    guestCount: true,
 
-//     await tx.eventBookingTicket.updateMany({
-//       where: {
-//         bookingId,
-//       },
+    // Ticket status
+    qrCodeUrl: true,
+    status: true,
 
-//       data: {
-//         status: "CANCELLED",
-//       },
-//     });
+    // Lifecycle
+    issuedAt: true,
+    cancelledAt: true,
+    checkedInAt: true,
+    checkedOutAt: true,
 
-//     return booking;
-//   });
-// };
+    // Cancellation
+    cancellationReason: true,
+    cancelledById: true,
+    cancelledByType: true,
 
-// export const markBookingRefundedRepository = async (
-//   bookingId: string,
-//   refundReferenceId: string,
-// ) => {
-//   return prisma.eventBooking.update({
-//     where: {
-//       id: bookingId,
-//     },
+    // Refund
+    refundedAmount: true,
 
-//     data: {
-//       status: "REFUNDED",
-//       refundedAt: new Date(),
-//       refundReferenceId,
-//     },
-//   });
-// };
+    // Guests
+    guests: {
+      select: {
+        id: true,
+        bookingTicketId: true,
+        userId: true,
+        fullName: true,
+        email: true,
+        phoneNumber: true,
+        age: true,
+        gender: true,
+        isPrimaryGuest: true,
+        checkedInAt: true,
+        checkedOutAt: true,
+        isNoShow: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    },
+
+    // Timestamps
+    createdAt: true,
+    updatedAt: true,
+  },
+},
+} satisfies Prisma.EventBookingInclude;
+
+// ============================================
+// BOOKING RESULT TYPE
+// ============================================
+
+export type EventBookingDetails =
+  Prisma.EventBookingGetPayload<{
+    include: typeof eventBookingInclude;
+  }>;
+
+// ============================================
+// 1. FIND USER BOOKING
+// ============================================
+
+export const findUserEventBookingRepository = async (
+  bookingId: string,
+  userId: string,
+) => {
+  return prisma.eventBooking.findFirst({
+    where: {
+      id: bookingId,
+      userId,
+    },
+
+    include: eventBookingInclude,
+  });
+};
+
+// ============================================
+// 2. GET ALL USER BOOKINGS
+// ============================================
+
+export const getUserEventBookingsRepository = async (
+  where: Prisma.EventBookingWhereInput,
+  page: number,
+  limit: number,
+) => {
+  const skip = (page - 1) * limit;
+
+  const [bookings, total] = await prisma.$transaction(
+    [
+      prisma.eventBooking.findMany({
+        where,
+
+        skip,
+        take: limit,
+
+        orderBy: [
+          { createdAt: "desc" },
+          { id: "desc" },
+        ],
+
+        include: eventBookingInclude,
+      }),
+
+      prisma.eventBooking.count({
+        where,
+      }),
+    ],
+    {
+      isolationLevel:
+        Prisma.TransactionIsolationLevel.RepeatableRead,
+    },
+  );
+
+  return {
+    bookings,
+    total,
+  };
+};
+
+// ============================================
+// 3. FIND BOOKING FOR CANCELLATION
+// ============================================
+
+export const findEventBookingForCancellation = async (
+  tx: Prisma.TransactionClient,
+  bookingId: string,
+  userId: string,
+) => {
+  return tx.eventBooking.findFirst({
+    where: {
+      id: bookingId,
+      userId,
+    },
+
+    include: eventBookingInclude,
+  });
+};
+
+// ============================================
+// 4. UPDATE CANCELLED BOOKING
+// ============================================
+
+export const cancelEventBookingRepository = async (
+  tx: Prisma.TransactionClient,
+  bookingId: string,
+  userId: string,
+  data: Prisma.EventBookingUpdateManyMutationInput,
+  cancellationReason: string,
+  cancelledAt: Date,
+) => {
+  const updated = await tx.eventBooking.updateMany({
+    where: {
+      id: bookingId,
+      userId,
+      status: "CONFIRMED",
+      paymentStatus: "PAID",
+      refundStatus: "NOT_REQUESTED",
+    },
+
+    data,
+  });
+
+  if (updated.count !== 1) {
+    throw new Error(
+      "Booking status changed. Please try again",
+    );
+  }
+
+  // Cancel all confirmed tickets
+  await tx.eventBookingTicket.updateMany({
+    where: {
+      bookingId,
+      status: "CONFIRMED",
+      checkedInAt: null,
+    },
+
+    data: {
+      status: "CANCELLED",
+
+      cancelledAt,
+
+      cancellationReason,
+
+      cancelledById: userId,
+
+      cancelledByType: "USER",
+
+      // Disable cancelled ticket QR
+      qrCodeUrl: null,
+      qrTokenHash: null,
+    },
+  });
+
+  return tx.eventBooking.findUniqueOrThrow({
+    where: {
+      id: bookingId,
+    },
+
+    include: eventBookingInclude,
+  });
+};

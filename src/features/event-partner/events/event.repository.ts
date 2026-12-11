@@ -15,11 +15,21 @@ export const eventDetailsInclude = {
   category: true,
 
   // Avoid returning private host account information
-  host: {
-    select: {
-      id: true,
+ host: {
+  select: {
+    id: true,
+    fullName: true,
+    phoneNumber: true,
+    email: true,
+    languages: true,
+
+    partner: {
+      select: {
+        profilePhoto: true,
+      },
     },
   },
+},
 
   photos: {
     orderBy: [
@@ -99,19 +109,57 @@ export const eventDetailsInclude = {
 // Find event by organizer ownership
 export const findOwnedEvent = async (
   eventId: string,
-  businessId: string
+  businessId: string,
+  hostId?: string,
 ) => {
   return prisma.event.findFirst({
     where: {
       id: eventId,
       businessDetailsId: businessId,
       deletedAt: null,
+      ...(hostId && {
+        isDeleted: false,
+        OR: [
+          { hostId },
+          { hosts: { some: { hostId, status: "ACTIVE", removedAt: null } } },
+        ],
+      }),
     },
 
     include: eventDetailsInclude,
   });
 };
+// ======================================================
+// SAVE SINGLE-DAY PICKUP CITY
+// ======================================================
 
+const saveSingleDayTripDetails = async (
+  tx: Prisma.TransactionClient,
+  eventId: string,
+  input: TripDetailsInput,
+) => {
+  if (input.pickupCity === undefined) {
+    return;
+  }
+
+  const pickupCity = input.pickupCity?.trim() || null;
+
+  return tx.tripDetails.upsert({
+    where: {
+      eventId,
+    },
+
+    create: {
+      eventId,
+      pickupCity,
+      totalDays: 1,
+    },
+
+    update: {
+      pickupCity,
+    },
+  });
+};
 // Save complete trip details
 export const saveTripDetails = async (
   tx: Prisma.TransactionClient,
@@ -225,15 +273,24 @@ export const saveTripDetails = async (
     });
   }
 
-  // Create places
-  if (places?.length) {
-    await tx.tripPlace.createMany({
-      data: places.map((place) => ({
-        ...place,
+ // Create places
+if (places?.length) {
+  await tx.tripPlace.createMany({
+    data: places.map((place) => {
+      const { whySpecial, ...placeData } = place;
+
+      return {
+        ...placeData,
+
+        whySpecial: whySpecial?.length
+          ? whySpecial.join(", ")
+          : null,
+
         tripDetailsId: trip.id,
-      })),
-    });
-  }
+      };
+    }),
+  });
+}
 
   // Create room options
   if (roomOptions?.length) {
@@ -358,18 +415,45 @@ export const saveEventRelations = async (
     }
   }
 
-  // TRIP DETAILS
-  if (input.tripDetails !== undefined) {
-    if (input.tripDetails === null) {
-      await removeTripDetails(tx, eventId);
-    } else {
-      await saveTripDetails(
-        tx,
-        eventId,
-        input.tripDetails
-      );
-    }
+  // ======================================================
+// TRIP DETAILS
+// ======================================================
+
+if (input.tripDetails !== undefined) {
+  const event = await tx.event.findUniqueOrThrow({
+    where: {
+      id: eventId,
+    },
+
+    select: {
+      eventDurationType: true,
+    },
+  });
+
+  if (input.tripDetails === null) {
+    await removeTripDetails(tx, eventId);
   }
+
+  // SINGLE DAY - Save only pickup city
+
+  else if (event.eventDurationType === "SINGLE_DAY") {
+    await saveSingleDayTripDetails(
+      tx,
+      eventId,
+      input.tripDetails,
+    );
+  }
+
+  // MULTI DAY - Existing functionality
+
+  else {
+    await saveTripDetails(
+      tx,
+      eventId,
+      input.tripDetails,
+    );
+  }
+}
 
   // FAQs
   if (input.faqs !== undefined) {

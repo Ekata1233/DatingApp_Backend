@@ -186,6 +186,153 @@ export const sendOtp = async ({ phoneNumber }: { phoneNumber: string }) => {
   };
 };
 
+// export const sendOtp = async ({
+//   phoneNumber,
+// }: {
+//   phoneNumber: string;
+// }) => {
+//   // =====================================
+//   // NORMALIZE INTERNATIONAL NUMBER
+//   // =====================================
+
+//   const formattedNumber = normalizePhoneNumber(phoneNumber);
+
+//   // MSG91 mobile format without +
+//   // const mobile = formattedNumber.slice(1);
+
+//   // =====================================
+//   // CHECK EXISTING USER
+//   // =====================================
+
+//   const existingUser = await prisma.user.findFirst({
+//     where: {
+//       phone_number: formattedNumber,
+
+//       account_status: {
+//         not: "DELETED",
+//       },
+
+//       deleted_at: null,
+//     },
+
+//     select: {
+//       id: true,
+//       account_status: true,
+//     },
+//   });
+
+//   const userAlreadyRegister = !!existingUser;
+
+//   // =====================================
+//   // MSG91 CONFIG - TEMPORARILY DISABLED
+//   // =====================================
+
+//   /*
+//   const authKey = process.env.MSG91_AUTH_KEY;
+
+//   const templateId = process.env.MSG91_TEMPLATE_ID;
+
+//   if (!authKey) {
+//     throw new Error("MSG91 auth key is not configured");
+//   }
+
+//   if (!templateId) {
+//     throw new Error("MSG91 template ID is not configured");
+//   }
+//   */
+
+//   // =====================================
+//   // SEND OTP - TEMPORARILY DISABLED
+//   // =====================================
+
+//   /*
+//   const otpResponse: any = await new Promise((resolve, reject) => {
+//     const options = {
+//       method: "POST",
+//       hostname: "control.msg91.com",
+//       path: "/api/v5/otp",
+
+//       headers: {
+//         authkey: authKey,
+//         "Content-Type": "application/json",
+//       },
+//     };
+
+//     const req = https.request(options, (res) => {
+//       let data = "";
+
+//       res.on("data", (chunk) => {
+//         data += chunk;
+//       });
+
+//       res.on("end", () => {
+//         try {
+//           const parsedData = JSON.parse(data);
+
+//           if (res.statusCode && res.statusCode >= 400) {
+//             return reject(
+//               new Error(parsedData?.message || "Failed to send OTP"),
+//             );
+//           }
+
+//           if (parsedData?.type !== "success") {
+//             return reject(
+//               new Error(parsedData?.message || "Failed to send OTP"),
+//             );
+//           }
+
+//           resolve(parsedData);
+//         } catch (error: any) {
+//           reject(new Error(error?.message || "Invalid MSG91 response"));
+//         }
+//       });
+//     });
+
+//     req.on("error", reject);
+
+//     req.setTimeout(15000, () => {
+//       req.destroy(new Error("OTP service request timed out"));
+//     });
+
+//     req.write(
+//       JSON.stringify({
+//         template_id: templateId,
+//         mobile,
+//         otp_length: 6,
+//         otp_expiry: 10,
+//       }),
+//     );
+
+//     req.end();
+//   });
+//   */
+
+//   // =====================================
+//   // TEMPORARY MOCK OTP RESPONSE
+//   // =====================================
+
+//   if (process.env.ENABLE_MOCK_OTP !== "true") {
+//     throw new Error("OTP service is temporarily disabled");
+//   }
+
+//   const otpResponse = {
+//     type: "success",
+//     message: "OTP request successful (Testing Mode)",
+//   };
+
+//   // =====================================
+//   // RESPONSE
+//   // =====================================
+
+//   return {
+//     ...otpResponse,
+
+//     phoneNumber: formattedNumber,
+
+//     user_already_register: userAlreadyRegister,
+//   };
+// };
+
 /* =========================================================
    VERIFY OTP PARAMS
 ========================================================= */
@@ -315,6 +462,134 @@ export const verifyOtp = async ({
   };
 };
 
+// export const verifyOtp = async ({
+//   phoneNumber,
+//   otp,
+//   referralCode,
+// }: VerifyOtpParams): Promise<any> => {
+//   // =====================================
+//   // VALIDATION
+//   // =====================================
+
+//   const formattedNumber = normalizePhoneNumber(phoneNumber);
+
+//   const enteredOtp = String(otp ?? "").trim();
+
+//   if (!/^\d{6}$/.test(enteredOtp)) {
+//     throw new Error("Invalid OTP. Enter a 6-digit OTP");
+//   }
+
+//   // =====================================
+//   // DEVELOPMENT HARDCODED OTP VERIFICATION
+//   // =====================================
+
+//   const hardcodedOtpAllowed = isHardcodedOtpAllowed();
+
+//   if (!hardcodedOtpAllowed) {
+//     throw new Error("Hardcoded OTP verification is disabled");
+//   }
+
+//   if (enteredOtp !== HARDCODED_OTP) {
+//     throw new Error("Invalid OTP");
+//   }
+
+//   // =====================================
+//   // MSG91 CONFIG - TEMPORARILY DISABLED
+//   // =====================================
+
+//   /*
+//   const authKey = process.env.MSG91_AUTH_KEY;
+
+//   if (!authKey) {
+//     throw new Error("MSG91 auth key is not configured");
+//   }
+//   */
+
+//   // =====================================
+//   // INTERNATIONAL MOBILE - DISABLED
+//   // =====================================
+
+//   /*
+//   const mobile = formattedNumber.slice(1);
+//   */
+
+//   // =====================================
+//   // MSG91 VERIFY OTP - TEMPORARILY DISABLED
+//   // =====================================
+
+//   /*
+//   const path =
+//     `/api/v5/otp/verify` +
+//     `?otp=${encodeURIComponent(enteredOtp)}` +
+//     `&mobile=${encodeURIComponent(mobile)}`;
+
+//   const options = {
+//     method: "GET",
+//     hostname: "control.msg91.com",
+//     path,
+
+//     headers: {
+//       authkey: authKey,
+//     },
+//   };
+
+//   const msg91Response: any = await new Promise((resolve, reject) => {
+//     const req = https.request(options, (res) => {
+//       const chunks: Buffer[] = [];
+
+//       res.on("data", (chunk) => {
+//         chunks.push(chunk);
+//       });
+
+//       res.on("end", () => {
+//         try {
+//           const body = Buffer.concat(chunks).toString();
+
+//           const parsedData = JSON.parse(body);
+
+//           if (res.statusCode && res.statusCode >= 400) {
+//             return reject(
+//               new Error(parsedData?.message || "OTP verification failed"),
+//             );
+//           }
+
+//           if (parsedData?.type !== "success") {
+//             return reject(
+//               new Error(parsedData?.message || "Invalid OTP")
+//             );
+//           }
+
+//           resolve(parsedData);
+//         } catch (error: any) {
+//           reject(error);
+//         }
+//       });
+//     });
+
+//     req.on("error", reject);
+
+//     req.setTimeout(15000, () => {
+//       req.destroy(new Error("OTP verification timed out"));
+//     });
+
+//     req.end();
+//   });
+//   */
+
+//   // =====================================
+//   // VERIFIED USER
+//   // =====================================
+
+//   const result = await handleVerifiedUser({
+//     phoneNumber: formattedNumber,
+//     referralCode,
+//   });
+
+//   return {
+//     ...result,
+//     phoneNumber: formattedNumber,
+//   };
+// };
 /* =========================================================
    USER SELECTION
 ========================================================= */

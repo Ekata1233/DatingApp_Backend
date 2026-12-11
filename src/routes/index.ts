@@ -55,7 +55,7 @@ import giftRoutes from "../features/gift/gift.routes"
 import chatRoutes from "../features/chat/chat.routes";
 import mediaRoutes from "../features/chat/media/media.routes"
 import newMatchesRoutes from "../features/chat/match/match.routes"
-// import eventsRoutes from "../features/event/event.routes"
+import eventsBookingRoutes from "../features/event/event.routes"
 import admirersRoutes from "../features/admirer/admirer.routes"
 import userRoutes from "../features/user/management/user.route"
 import engagementtRoutes from "../features/engagement/engagement.route"
@@ -104,8 +104,8 @@ import inAppPurchaseRoutes from "../features/payment/inAppPurchase/purchaseVerif
 import purchaseHistoryRoutes from "../features/purchase-history/purchase-history.routes"
 import packageProgram from "../features/admin/package/package-programs/packagePrograms.routes"
 import usersRoutes from "../features/admin/onboarding/users/users.route"
-
 import activityRoutes from "../features/user/activity/activity.routes"
+import eventCancellationRoutes from "../features/event-partner/events/eventCancellation/eventCancellation.routes"
 
 
 const router = Router();
@@ -144,7 +144,7 @@ router.use("/user", mobileAuthRoutes, googleAuthRoutes, userManageRoutes, profil
 router.use("/user", blockRoutes)
 router.use("/user", reportRoutes)
 router.use("/user", feedRoutes)
-router.use("/user", detailsRoutes)
+router.use("/user", detailsRoutes,eventsBookingRoutes)
 
 
 
@@ -237,8 +237,10 @@ router.use("/user", matchAnalysisRoutes)
 //IN APP PURCHASE
 router.use("/user", inAppPurchaseRoutes)
 
-// -------------------------
+//EVENT CANCELLATION
 
+// -------------------------
+router.use("/user-event", eventCancellationRoutes)
 
 
 
@@ -261,22 +263,79 @@ import orgnizerPanVerificationRoutes from "../features/event-partner/verificatio
 import orgnizerGSTVerificationRoutes from "../features/event-partner/verification/orgnizer/gst/gst-verification.routes"
 import eventCategoryRoutes from "../features/event-partner/event-category/event-category.routes"
 import eventsRoutes from "../features/event-partner/events/event.routes"
+import eventChatRoutes from "../features/event-partner/chat/eventChat.routes"
+import partnerEventReviewRoutes from "../features/event-partner/events/review/event-review.routes"
 import organizerBankAccountRoutes from "../features/event-partner/organizer-management/bank-account.routes"
 import organizerBrandPageRoutes from "../features/event-partner/organizer-management/brand-page.routes"
+import { admin } from "googleapis/build/src/apis/admin";
+import organizerTeamRoutes from "../features/event-partner/organizer-management/team.routes"
+import organizerVenueRoutes from "../features/event-partner/organizer-management/venue.routes"
+
+import adminEventRoutes from "../features/admin/events/adminEvent.routes"
+import adminEventReactivationRoutes from "../features/admin/events/adminEventReactivation.routes"
+import calculateRevenueRoutes from "../features/event-partner/events/revenue/revenue.routes"
+import invoicesRoutes from "../features/event-partner/organizer-management/invoices/invoice.routes"
+import guestRoutes from "../features/event-partner/organizer-management/guests/guest.routes"
+import eventCheckoutRoute from "../features/event-partner/events/event.routes"
+import userEventRoutes from "../features/user/events/userEvent.routes"
+import userEventReviewRoutes from "../features/user/events/reviews/user-event-review.routes"
+import myTicketsRoutes from "../features/user/events/my-tickets/my-tickets.routes"
+import eventLikeRoutes from "../features/user/events/likes/event-like.routes"
+import hostEventRoutes from "../features/event-partner/host-management/host-events/host-event.routes"
+import payoutRoutes from "../features/event-partner/events/payout/eventPayout.routes"
+import organizerPayoutRoutes from "../features/event-partner/organizer-management/payouts/payout.routes"
+import organizerProfileSummaryRoutes from "../features/event-partner/organizer-management/profile-summary/profile-summary.routes"
+import organizerNotificationRoutes from "../features/event-partner/organizer-management/notifications/notification.routes"
+import checkInRoutes from "../features/event-partner/organizer-management/check-in/check-in.routes" 
+import organizerProfileRoutes from "../features/event-partner/organizer-management/profile-summary/organizer-profile.routes"
+import userEventReortRoutes from "../features/user/event-reports/eventReport.routes"
+import adminEventReportRoutes from "../features/admin/event-reports/adminEventReport.routes"
+import profileSummaryRoutes from "../features/event-partner/host-management/host-summary/hostSummary.route"
+import hostProfileRoutes from "../features/event-partner/host-management/host-profile/hostProfile.routes"
+import adminEventAfterRoutes from "../features/admin/events/event-after/adminEventAfter.routes"
+import organizerAdminRoutes from "../features/admin/organizer/organizer.routes"
+
+import businessRegistrationRoutes from "../features/event-partner/business-registration/businessRegistration.routes"
+import partnerAgreementRoutes from "../features/admin/partnerAgreement/partnerAgreement.routes"
+
+import organizerAttentionRoutes from "../features/event-partner/organizer-management/organizer-attention/organizerAttention.routes"
+import organizerReviewRoutes from "../features/event-partner/organizer-management/review/organizer-review.routes"
+import adminBusinessRegistrationRoutes from "../features/admin/business-registration/adminBusinessRegistration.routes"
+import organizerAgreementRoutes from "../features/admin/organizer-agreement/organizerAgreement.routes"
+import agreementRoutes from "../features/event-partner/agreement/agreement.routes"
 
 
 
-router.use("/event-partner",partnerAuthRoutes,emailVerificationRoutes,organizerRoutes)
+router.use("/event-partner/chat", eventChatRoutes)
+router.use("/event-partner",partnerAuthRoutes,emailVerificationRoutes,organizerRoutes,businessRegistrationRoutes)
 router.use("/event-partner/organizer-management/bank-account", organizerBankAccountRoutes);
 router.use("/event-partner/organizer-management/brand-page", organizerBrandPageRoutes);
+router.use("/event-partner/organizer-management/team", organizerTeamRoutes);
+router.use("/event-partner/organizer-management/venues", organizerVenueRoutes);
 router.use("/event-partner/hosts", createHostRoutes)
 router.use("/event/hosts", hostOnboardingRoutes)
 router.use("/event/hosts/onboarding", scopedHostOnboardingRoutes);
 router.use("/event-partner", orgnizerPanVerificationRoutes , orgnizerGSTVerificationRoutes)
 
-router.use("/event-partner",eventCategoryRoutes,eventsRoutes)
+router.use("/event-partner/host-management", hostEventRoutes, profileSummaryRoutes, hostProfileRoutes)
+router.use("/event-partner",eventCategoryRoutes,eventsRoutes,partnerEventReviewRoutes,agreementRoutes)
+router.use("/event-partner",calculateRevenueRoutes)
+
+router.use("/admin/",adminEventRoutes,adminEventReactivationRoutes,adminEventReportRoutes,adminEventAfterRoutes,organizerAdminRoutes,adminBusinessRegistrationRoutes,partnerAgreementRoutes,organizerAgreementRoutes)
+router.use("/event-partner/organizer-management/", invoicesRoutes, guestRoutes, payoutRoutes, checkInRoutes, organizerPayoutRoutes, organizerProfileSummaryRoutes, organizerNotificationRoutes)
+router.use("/admin/",adminEventRoutes,adminEventReactivationRoutes,adminEventReportRoutes,adminEventAfterRoutes)
+router.use("/event-partner/organizer-management/", invoicesRoutes, guestRoutes, payoutRoutes, checkInRoutes, organizerPayoutRoutes, organizerProfileSummaryRoutes, organizerNotificationRoutes, organizerAttentionRoutes, organizerReviewRoutes)
+router.use("/event-partner/host-management", createHostRoutes)
+
+router.use("/users/", myTicketsRoutes, eventLikeRoutes, userEventReviewRoutes, eventCheckoutRoute,userEventRoutes)
 
 
+router.use("/users-event/",userEventRoutes , organizerProfileRoutes)
+router.use("/users-event/",userEventRoutes,userEventReortRoutes)
+
+//===================================================
+//-----------------HOST ONBOARDING-------------------
+//====================================================
 
 
 

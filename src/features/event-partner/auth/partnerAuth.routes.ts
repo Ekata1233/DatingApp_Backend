@@ -5,6 +5,7 @@ import {
   verifyOtp,
   selectRole,
   logout,
+  savePartnerDeviceToken,
 } from "./partnerAuth.controller";
 
 import {
@@ -35,6 +36,12 @@ router.post(
   "/auth/select-role",
   partnerAuthMiddleware,
   selectRole,
+);
+
+router.post(
+  "/auth/device-token",
+  partnerAuthMiddleware,
+  savePartnerDeviceToken,
 );
 
 router.post(

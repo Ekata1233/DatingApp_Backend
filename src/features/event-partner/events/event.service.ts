@@ -1,18 +1,16 @@
-
 import { Prisma } from "@prisma/client";
-
-
 
 import {
   SaveEventInput,
   GetEventsQuery,
   EventFormat,
   EventServiceError,
+  CancelEventInput,
 } from "./event.types";
 
-import {
-  prepareEventPricing,
-} from "./event.pricing";
+import { syncPublishedReactivationLifecycle } from "./event.reactivation.lifecycle";
+
+import { prepareEventPricing } from "./event.pricing";
 
 import {
   eventDetailsInclude,
@@ -20,16 +18,27 @@ import {
   saveEventRelations,
 } from "./event.repository";
 import { prisma } from "../../../prisma/prismaClient";
+import {
+  enrichEventDetails,
+  getEventLikesSummary,
+} from "./event.details.helper";
+import {
+  calculateEventPayout,
+  getPayoutRates,
+  payoutBookingSelect,
+  payoutBookingWhere,
+} from "./payout/eventPayout.service";
+import { EventPayoutServiceError } from "./payout/eventPayout.types";
 
 // Identify event format
 const getEventFormat = (
   eventDurationType: string | null | undefined,
-  tripType: string | null | undefined
+  tripType: string | null | undefined,
 ): EventFormat => {
   if (eventDurationType === "SINGLE_DAY") {
     if (tripType !== null && tripType !== undefined) {
       throw new EventServiceError(
-        "tripType is not allowed for SINGLE_DAY events"
+        "tripType is not allowed for SINGLE_DAY events",
       );
     }
 
@@ -45,13 +54,11 @@ const getEventFormat = (
       return "COUPLES_TRIP";
     }
 
-    throw new EventServiceError(
-      "tripType is required for MULTI_DAY events"
-    );
+    throw new EventServiceError("tripType is required for MULTI_DAY events");
   }
 
   throw new EventServiceError(
-    "eventDurationType must be SINGLE_DAY or MULTI_DAY"
+    "eventDurationType must be SINGLE_DAY or MULTI_DAY",
   );
 };
 
@@ -59,7 +66,7 @@ const getEventFormat = (
 const validateCategory = async (
   tx: Prisma.TransactionClient,
   categoryId: string,
-  eventDurationType: string
+  eventDurationType: string,
 ) => {
   const category = await tx.eventCategory.findFirst({
     where: {
@@ -69,10 +76,7 @@ const validateCategory = async (
   });
 
   if (!category) {
-    throw new EventServiceError(
-      "Invalid or inactive event category",
-      400
-    );
+    throw new EventServiceError("Invalid or inactive event category", 400);
   }
 
   if (
@@ -80,7 +84,7 @@ const validateCategory = async (
     category.eventDurationType !== "BOTH"
   ) {
     throw new EventServiceError(
-      "Selected category is not valid for this event duration"
+      "Selected category is not valid for this event duration",
     );
   }
 
@@ -91,12 +95,13 @@ const validateCategory = async (
 const validateHost = async (
   tx: Prisma.TransactionClient,
   hostId: string,
-  businessId: string
+  businessId: string,
 ) => {
   const host = await tx.host.findFirst({
     where: {
       id: hostId,
       businessId: businessId,
+      status: { not: "REMOVED" },
     },
     select: {
       id: true,
@@ -104,10 +109,7 @@ const validateHost = async (
   });
 
   if (!host) {
-    throw new EventServiceError(
-      "Host does not belong to your business",
-      400
-    );
+    throw new EventServiceError("Host does not belong to your business", 400);
   }
 };
 
@@ -131,26 +133,54 @@ const couplePricingFields = [
 ] as const;
 
 // Validate fields based on event type
+// Validate fields based on event type
 const validateEventFields = (
   format: EventFormat,
-  input: SaveEventInput
+  input: SaveEventInput,
 ) => {
-  if (format === "SINGLE_DAY") {
-    if (input.tripDetails != null) {
+ if (format === "SINGLE_DAY") {
+  // Allow only pickupCity inside tripDetails
+  // for SINGLE_DAY events.
+
+  if (input.tripDetails != null) {
+    const allowedFields = ["pickupCity"];
+
+    const invalidFields = Object.keys(
+      input.tripDetails,
+    ).filter(
+      (field) => !allowedFields.includes(field),
+    );
+
+    if (invalidFields.length > 0) {
       throw new EventServiceError(
-        "Trip details are not allowed for SINGLE_DAY events"
+        `Only pickupCity is allowed inside tripDetails for SINGLE_DAY events. Invalid fields: ${invalidFields.join(", ")}`,
+        400,
       );
     }
-  } else {
+
+    const pickupCity = input.tripDetails.pickupCity;
+
+    if (
+      pickupCity !== undefined &&
+      pickupCity !== null &&
+      typeof pickupCity !== "string"
+    ) {
+      throw new EventServiceError(
+        "pickupCity must be a string",
+        400,
+      );
+    }
+  }
+} else {
     if (input.venue != null) {
       throw new EventServiceError(
-        "Event venue is not allowed for MULTI_DAY events"
+        "Event venue is not allowed for MULTI_DAY events",
       );
     }
 
     if (input.experience?.length) {
       throw new EventServiceError(
-        "Event experience is not allowed for MULTI_DAY events"
+        "Event experience is not allowed for MULTI_DAY events",
       );
     }
 
@@ -159,52 +189,43 @@ const validateEventFields = (
       input.experienceSubtitle != null
     ) {
       throw new EventServiceError(
-        "Single-day highlight and experience fields are not allowed"
+        "Single-day highlight and experience fields are not allowed",
       );
     }
 
     if (
       input.photos?.some(
-        (photo) => photo.photoType === "HIGHLIGHT"
+        (photo) => photo.photoType === "HIGHLIGHT",
       )
     ) {
       throw new EventServiceError(
-        "HIGHLIGHT photos are not allowed for MULTI_DAY events"
+        "HIGHLIGHT photos are not allowed for MULTI_DAY events",
       );
     }
   }
 
+  // Pricing validation
   if (format === "COUPLES_TRIP") {
-    if (
-      input.priceType &&
-      input.priceType !== "PER_COUPLE"
-    ) {
-      throw new EventServiceError(
-        "COUPLES_TRIP requires PER_COUPLE pricing"
-      );
-    }
+    // Removed mandatory PER_COUPLE pricing validation
 
     for (const field of individualPricingFields) {
       if (input[field] != null) {
         throw new EventServiceError(
-          `${field} is not allowed for COUPLES_TRIP`
+          `${field} is not allowed for COUPLES_TRIP`,
         );
       }
     }
   } else {
-    if (
-      input.priceType &&
-      input.priceType !== "PER_PERSON"
-    ) {
+    if (input.priceType && input.priceType !== "PER_PERSON") {
       throw new EventServiceError(
-        "This event requires PER_PERSON pricing"
+        "This event requires PER_PERSON pricing",
       );
     }
 
     for (const field of couplePricingFields) {
       if (input[field] != null) {
         throw new EventServiceError(
-          `${field} is only allowed for COUPLES_TRIP`
+          `${field} is only allowed for COUPLES_TRIP`,
         );
       }
     }
@@ -214,7 +235,7 @@ const validateEventFields = (
 // Prevent duplicate collection sort orders
 const validateUniqueValues = (
   values: Array<string | number>,
-  message: string
+  message: string,
 ) => {
   if (new Set(values).size !== values.length) {
     throw new EventServiceError(message);
@@ -222,41 +243,29 @@ const validateUniqueValues = (
 };
 
 // Validate supplied nested collections
-const validateCollections = (
-  input: SaveEventInput
-) => {
+const validateCollections = (input: SaveEventInput) => {
   if (input.photos) {
     validateUniqueValues(
-      input.photos.map(
-        (photo) => `${photo.photoType}-${photo.sortOrder}`
-      ),
-      "Duplicate photo sort order"
+      input.photos.map((photo) => `${photo.photoType}-${photo.sortOrder}`),
+      "Duplicate photo sort order",
     );
   }
 
   if (input.dates) {
     validateUniqueValues(
-      input.dates.map(
-        (date) => date.startDateTime.getTime()
-      ),
-      "Duplicate event start date"
+      input.dates.map((date) => date.startDateTime.getTime()),
+      "Duplicate event start date",
     );
 
-    const primaryCount = input.dates.filter(
-      (date) => date.isPrimary
-    ).length;
+    const primaryCount = input.dates.filter((date) => date.isPrimary).length;
 
     if (primaryCount > 1) {
-      throw new EventServiceError(
-        "Only one primary event date is allowed"
-      );
+      throw new EventServiceError("Only one primary event date is allowed");
     }
 
     for (const date of input.dates) {
       if (date.startDateTime <= new Date()) {
-        throw new EventServiceError(
-          "Event start date must be in the future"
-        );
+        throw new EventServiceError("Event start date must be in the future");
       }
     }
   }
@@ -264,45 +273,37 @@ const validateCollections = (
   if (input.experience) {
     validateUniqueValues(
       input.experience.map((item) => item.sortOrder),
-      "Duplicate experience sort order"
+      "Duplicate experience sort order",
     );
   }
 
   if (input.faqs) {
     validateUniqueValues(
       input.faqs.map((item) => item.sortOrder),
-      "Duplicate FAQ sort order"
+      "Duplicate FAQ sort order",
     );
   }
 
   if (input.tripDetails) {
     validateUniqueValues(
-      (input.tripDetails.places ?? []).map(
-        (item) => item.sortOrder
-      ),
-      "Duplicate trip place sort order"
+      (input.tripDetails.places ?? []).map((item) => item.sortOrder),
+      "Duplicate trip place sort order",
     );
 
     validateUniqueValues(
-      (input.tripDetails.roomOptions ?? []).map(
-        (item) => item.sortOrder
-      ),
-      "Duplicate room option sort order"
+      (input.tripDetails.roomOptions ?? []).map((item) => item.sortOrder),
+      "Duplicate room option sort order",
     );
 
     for (const day of input.tripDetails.days ?? []) {
       validateUniqueValues(
-        (day.stops ?? []).map(
-          (item) => item.sortOrder
-        ),
-        `Duplicate stop sort order for day ${day.dayNumber}`
+        (day.stops ?? []).map((item) => item.sortOrder),
+        `Duplicate stop sort order for day ${day.dayNumber}`,
       );
 
       validateUniqueValues(
-        (day.games ?? []).map(
-          (item) => item.sortOrder
-        ),
-        `Duplicate game sort order for day ${day.dayNumber}`
+        (day.games ?? []).map((item) => item.sortOrder),
+        `Duplicate game sort order for day ${day.dayNumber}`,
       );
     }
   }
@@ -314,7 +315,7 @@ const validateCollections = (
 
 export const saveEventService = async (
   businessId: string,
-  input: SaveEventInput
+  input: SaveEventInput,
 ) => {
   validateCollections(input);
 
@@ -328,6 +329,8 @@ export const saveEventService = async (
             where: {
               id: eventId,
               businessDetailsId: businessId,
+
+              isDeleted: false,
               deletedAt: null,
             },
 
@@ -343,10 +346,7 @@ export const saveEventService = async (
         : null;
 
       if (eventId && !existingEvent) {
-        throw new EventServiceError(
-          "Event not found",
-          404
-        );
+        throw new EventServiceError("Event not found", 404);
       }
 
       // Only editable drafts and rejected events
@@ -357,7 +357,7 @@ export const saveEventService = async (
         ) {
           throw new EventServiceError(
             "Only draft or rejected events can be updated",
-            409
+            409,
           );
         }
 
@@ -367,7 +367,7 @@ export const saveEventService = async (
         ) {
           throw new EventServiceError(
             "Event has dependent bookings or reviews",
-            409
+            409,
           );
         }
 
@@ -375,12 +375,9 @@ export const saveEventService = async (
         if (
           input.eventDurationType !== undefined &&
           existingEvent.eventDurationType &&
-          input.eventDurationType !==
-            existingEvent.eventDurationType
+          input.eventDurationType !== existingEvent.eventDurationType
         ) {
-          throw new EventServiceError(
-            "Event duration type cannot be changed"
-          );
+          throw new EventServiceError("Event duration type cannot be changed");
         }
 
         // Prevent changing trip type
@@ -388,9 +385,7 @@ export const saveEventService = async (
           input.tripType !== undefined &&
           input.tripType !== existingEvent.tripType
         ) {
-          throw new EventServiceError(
-            "Trip type cannot be changed"
-          );
+          throw new EventServiceError("Trip type cannot be changed");
         }
       }
 
@@ -400,37 +395,24 @@ export const saveEventService = async (
         ...input,
       };
 
-      const eventDurationType =
-        mergedData.eventDurationType;
+      const eventDurationType = mergedData.eventDurationType;
 
-      const tripType =
-        mergedData.tripType ?? null;
+      const tripType = mergedData.tripType ?? null;
 
       // Identify event format
-      const format = getEventFormat(
-        eventDurationType,
-        tripType
-      );
+      const format = getEventFormat(eventDurationType, tripType);
 
       validateEventFields(format, input);
 
       // Category validation
       if (mergedData.categoryId) {
-        await validateCategory(
-          tx,
-          mergedData.categoryId,
-          eventDurationType!
-        );
+        await validateCategory(tx, mergedData.categoryId, eventDurationType!);
       }
 
       // Host validation
-      if (mergedData.hostId) {
-        await validateHost(
-          tx,
-          mergedData.hostId,
-          businessId
-        );
-      }
+      // if (mergedData.hostId) {
+      //   await validateHost(tx, mergedData.hostId, businessId);
+      // }
 
       // Age validation
       if (
@@ -438,16 +420,11 @@ export const saveEventService = async (
         mergedData.maxAge != null &&
         mergedData.minAge > mergedData.maxAge
       ) {
-        throw new EventServiceError(
-          "Minimum age cannot exceed maximum age"
-        );
+        throw new EventServiceError("Minimum age cannot exceed maximum age");
       }
 
       // Calculate capacity and discounted prices
-      const pricingData = prepareEventPricing(
-        format,
-        mergedData
-      );
+      const pricingData = prepareEventPricing(format, mergedData);
 
       // If frontend supplies totalCapacity,
       // verify it matches calculated capacity.
@@ -457,7 +434,7 @@ export const saveEventService = async (
         input.totalCapacity !== pricingData.totalCapacity
       ) {
         throw new EventServiceError(
-          `Invalid totalCapacity. Expected ${pricingData.totalCapacity}`
+          `Invalid totalCapacity. Expected ${pricingData.totalCapacity}`,
         );
       }
 
@@ -480,10 +457,7 @@ export const saveEventService = async (
 
         eventDurationType: eventDurationType!,
 
-        tripType:
-          format === "SINGLE_DAY"
-            ? null
-            : tripType,
+        tripType: format === "SINGLE_DAY" ? null : tripType,
       };
 
       let savedEventId: string;
@@ -494,6 +468,8 @@ export const saveEventService = async (
           where: {
             id: existingEvent.id,
             businessDetailsId: businessId,
+
+            isDeleted: false,
             deletedAt: null,
             status: {
               in: ["DRAFT", "REJECTED"],
@@ -504,10 +480,7 @@ export const saveEventService = async (
         });
 
         if (updatedEvent.count !== 1) {
-          throw new EventServiceError(
-            "Event is no longer editable",
-            409
-          );
+          throw new EventServiceError("Event is no longer editable", 409);
         }
 
         savedEventId = existingEvent.id;
@@ -525,11 +498,7 @@ export const saveEventService = async (
       }
 
       // Save all nested relations
-      await saveEventRelations(
-        tx,
-        savedEventId,
-        input
-      );
+      await saveEventRelations(tx, savedEventId, input);
 
       // Return complete saved event
       const event = await tx.event.findUniqueOrThrow({
@@ -547,12 +516,11 @@ export const saveEventService = async (
     },
 
     {
-      isolationLevel:
-        Prisma.TransactionIsolationLevel.Serializable,
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
 
       maxWait: 5000,
       timeout: 30000,
-    }
+    },
   );
 };
 
@@ -562,7 +530,7 @@ export const saveEventService = async (
 
 export const getAllEventsService = async (
   businessId: string,
-  query: GetEventsQuery
+  query: GetEventsQuery,
 ) => {
   const {
     page,
@@ -570,29 +538,50 @@ export const getAllEventsService = async (
     eventDurationType,
     tripType,
     categoryId,
+    city,
     status,
+    eventDateStatus,
+    eventReactiveStatus,
     search,
   } = query;
 
+  // ==========================================
+  // 1. EVENT FILTERS
+  // ==========================================
+
   const where: Prisma.EventWhereInput = {
     businessDetailsId: businessId,
+
+    isDeleted: false,
     deletedAt: null,
 
-    ...(eventDurationType
-      ? { eventDurationType }
+    ...(eventDurationType ? { eventDurationType } : {}),
+
+    ...(tripType ? { tripType } : {}),
+
+    ...(categoryId ? { categoryId } : {}),
+
+    ...(city
+      ? {
+          tripDetails: {
+            is: { pickupCity: { equals: city, mode: "insensitive" } },
+          },
+        }
       : {}),
 
-    ...(tripType
-      ? { tripType }
+    ...(status ? { status } : {}),
+
+    ...(eventDateStatus
+      ? {
+          dates: {
+            some: {
+              status: eventDateStatus,
+            },
+          },
+        }
       : {}),
 
-    ...(categoryId
-      ? { categoryId }
-      : {}),
-
-    ...(status
-      ? { status }
-      : {}),
+    ...(eventReactiveStatus ? { eventReactiveStatus } : {}),
 
     ...(search
       ? {
@@ -620,95 +609,58 @@ export const getAllEventsService = async (
       : {}),
   };
 
+  // ==========================================
+  // 2. PAGINATION
+  // ==========================================
+
   const skip = (page - 1) * limit;
 
   const [events, total] = await prisma.$transaction([
     prisma.event.findMany({
       where,
+
       skip,
       take: limit,
 
-      orderBy: [
-        { updatedAt: "desc" },
-        { id: "desc" },
-      ],
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
 
       select: {
         id: true,
-        eventDurationType: true,
-        tripType: true,
         title: true,
-        tagline: true,
-        visibility: true,
-        status: true,
-
-        categoryId: true,
-        category: true,
-
-        priceType: true,
         totalCapacity: true,
 
-        menEntryPrice: true,
-        womenEntryPrice: true,
-        otherEntryPrice: true,
-        coupleEntryPrice: true,
+        status: true,
+venue: {
+  select: {
+    photoUrl: true,
+  },
+},
 
-        menDiscountedPrice: true,
-        womenDiscountedPrice: true,
-        otherDiscountedPrice: true,
-        coupleDiscountedPrice: true,
-
-        averageRating: true,
-        totalReviews: true,
-
-        photos: {
-          where: {
-            photoType: "EVENT",
-          },
-
-          orderBy: {
-            sortOrder: "asc",
-          },
-
-          take: 1,
-        },
+tripDetails: {
+  select: {
+    pickupCity: true,
+  },
+},
 
         dates: {
-          where: {
-            status: "SCHEDULED",
-          },
+          where: eventDateStatus
+            ? {
+                status: eventDateStatus,
+              }
+            : {},
 
-          orderBy: {
-            startDateTime: "asc",
-          },
+          orderBy: [{ startDateTime: "asc" }, { id: "asc" }],
 
           take: 1,
-        },
 
-        venue: {
           select: {
-            venueName: true,
-            fullAddress: true,
+            id: true,
+            startDateTime: true,
+            endDateTime: true,
+            timezone: true,
+            status: true,
           },
         },
-
-        tripDetails: {
-          select: {
-            totalDays: true,
-            pickupCity: true,
-            destinationPlace: true,
-          },
-        },
-
-        _count: {
-          select: {
-            bookings: true,
-            reviews: true,
-          },
-        },
-
-        createdAt: true,
-        updatedAt: true,
       },
     }),
 
@@ -717,8 +669,168 @@ export const getAllEventsService = async (
     }),
   ]);
 
+  // ==========================================
+  // 3. FETCH GLOBAL PAYOUT CONFIGURATION
+  // ==========================================
+
+  const globalAmount = await getPayoutRates();
+
+  if (!globalAmount) {
+    throw new EventPayoutServiceError(
+      503,
+      "Global amount configuration not found",
+    );
+  }
+
+  // ==========================================
+  // 4. COLLECT EVENT DATE IDS
+  // ==========================================
+
+  const eventDateIds = events.flatMap((event) =>
+    event.dates.map((date) => date.id),
+  );
+
+  // ==========================================
+  // 5. FETCH ALL ELIGIBLE BOOKINGS
+  // ==========================================
+
+  const bookings = eventDateIds.length
+    ? await prisma.eventBooking.findMany({
+        where: {
+          ...payoutBookingWhere,
+
+          eventId: {
+            in: events.map((event) => event.id),
+          },
+
+          eventDateId: {
+            in: eventDateIds,
+          },
+        },
+
+        select: {
+          ...payoutBookingSelect,
+
+          eventId: true,
+          eventDateId: true,
+        },
+      })
+    : [];
+
+  // ==========================================
+  // 6. GROUP BOOKINGS BY EVENT DATE
+  // ==========================================
+
+  const bookingsByEventDate = new Map<string, typeof bookings>();
+
+  for (const booking of bookings) {
+    if (!booking.eventDateId) {
+      continue;
+    }
+    const existingBookings = bookingsByEventDate.get(booking.eventDateId) ?? [];
+    existingBookings.push(booking);
+    bookingsByEventDate.set(booking.eventDateId, existingBookings);
+  }
+
+  // ==========================================
+  // 7. FORMAT API RESPONSE
+  // ==========================================
+
+  const items = events.map((event) => {
+    const eventDate = event.dates[0];
+    const timezone = eventDate?.timezone || "Asia/Kolkata";
+    const startDateTime = eventDate?.startDateTime ?? null;
+    const endDateTime = eventDate?.endDateTime ?? null;
+
+    // ========================================
+    // GET BOOKINGS FOR SELECTED EVENT DATE
+    // ========================================
+
+    const eventBookings = eventDate
+      ? (bookingsByEventDate.get(eventDate.id) ?? [])
+      : [];
+
+    // ========================================
+    // CALCULATE PAYOUT
+    // ========================================
+
+    const payout = eventBookings.length
+      ? calculateEventPayout(eventBookings, globalAmount).summary
+      : null;
+
+    return {
+      id: event.id,
+      eventDateId: eventDate?.id ?? null,
+      title: event.title,
+      photoUrl: event.venue?.photoUrl ??null,
+       pickupCity: event.tripDetails?.pickupCity ?? null,
+      totalCapacity: event.totalCapacity,
+      // ======================================
+      // NEW FINANCIAL FIELDS
+      // ======================================
+      totalTicketsSold: payout?.ticketSales?.ticketCount ?? 0,
+      ticketSales: payout?.ticketSales?.amount ?? 0,
+      netPayout: payout?.youReceive?.amount ?? 0,
+      // ======================================
+      // EVENT STATUS
+      // ======================================
+      status: event.status,
+      eventDateStatus: eventDate?.status ?? null,
+      // ======================================
+      // ORIGINAL DATE AND TIME
+      // ======================================
+      startDateTime,
+      endDateTime,
+      // Formatted date
+      date: startDateTime
+        ? startDateTime.toLocaleDateString("en-IN", {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+            timeZone: timezone,
+          })
+        : null,
+
+      // Day name
+      day: startDateTime
+        ? startDateTime.toLocaleDateString("en-IN", {
+            weekday: "long",
+            timeZone: timezone,
+          })
+        : null,
+
+      // Start time
+      startTime: startDateTime
+        ? startDateTime
+            .toLocaleTimeString("en-IN", {
+              hour: "2-digit",
+              minute: "2-digit",
+              hour12: true,
+              timeZone: timezone,
+            })
+            .toUpperCase()
+        : null,
+
+      // End time
+      endTime: endDateTime
+        ? endDateTime
+            .toLocaleTimeString("en-IN", {
+              hour: "2-digit",
+              minute: "2-digit",
+              hour12: true,
+              timeZone: timezone,
+            })
+            .toUpperCase()
+        : null,
+    };
+  });
+
+  // ==========================================
+  // 8. FINAL RESPONSE
+  // ==========================================
+
   return {
-    items: events,
+    items,
 
     pagination: {
       page,
@@ -735,23 +847,44 @@ export const getAllEventsService = async (
 // GET EVENT BY ID
 // ======================================================
 
+// ======================================================
+// GET ORGANIZER EVENT BY ID
+// ======================================================
+
 export const getEventByIdService = async (
   businessId: string,
-  eventId: string
+  eventId: string,
+  hostId?: string,
 ) => {
-  const event = await findOwnedEvent(
-    eventId,
-    businessId
-  );
+  // ====================================================
+  // STEP 1 - FIND ORGANIZER EVENT
+  // ====================================================
+
+  const event = await findOwnedEvent(eventId, businessId, hostId);
 
   if (!event) {
-    throw new EventServiceError(
-      "Event not found",
-      404
-    );
+    throw new EventServiceError("Event not found", 404);
   }
 
-  return event;
+  // ====================================================
+  // STEP 2 - FETCH EVENT DETAILS AND LIKES
+  // ====================================================
+
+  const [eventDetails, likeSummary] = await Promise.all([
+    enrichEventDetails(event),
+
+    getEventLikesSummary(event.id),
+  ]);
+
+  // ====================================================
+  // STEP 3 - RETURN COMPLETE EVENT DETAILS
+  // ====================================================
+
+  return {
+    ...eventDetails,
+
+    likeSummary,
+  };
 };
 
 // ======================================================
@@ -760,7 +893,7 @@ export const getEventByIdService = async (
 
 export const deleteEventService = async (
   businessId: string,
-  eventId: string
+  eventId: string,
 ) => {
   return prisma.$transaction(
     async (tx) => {
@@ -768,6 +901,8 @@ export const deleteEventService = async (
         where: {
           id: eventId,
           businessDetailsId: businessId,
+
+          isDeleted: false,
           deletedAt: null,
         },
 
@@ -782,29 +917,20 @@ export const deleteEventService = async (
       });
 
       if (!event) {
-        throw new EventServiceError(
-          "Event not found",
-          404
-        );
+        throw new EventServiceError("Event not found", 404);
       }
 
-      if (
-        event.status !== "DRAFT" &&
-        event.status !== "REJECTED"
-      ) {
+      if (event.status !== "DRAFT" && event.status !== "REJECTED") {
         throw new EventServiceError(
           "Only draft or rejected events can be deleted",
-          409
+          409,
         );
       }
 
-      if (
-        event._count.bookings > 0 ||
-        event._count.reviews > 0
-      ) {
+      if (event._count.bookings > 0 || event._count.reviews > 0) {
         throw new EventServiceError(
           "Cannot delete an event with bookings or reviews",
-          409
+          409,
         );
       }
 
@@ -814,6 +940,8 @@ export const deleteEventService = async (
         where: {
           id: eventId,
           businessDetailsId: businessId,
+
+          isDeleted: false,
           deletedAt: null,
           status: {
             in: ["DRAFT", "REJECTED"],
@@ -821,6 +949,7 @@ export const deleteEventService = async (
         },
 
         data: {
+          isDeleted: true,
           deletedAt,
         },
       });
@@ -828,7 +957,7 @@ export const deleteEventService = async (
       if (result.count !== 1) {
         throw new EventServiceError(
           "Event is no longer eligible for deletion",
-          409
+          409,
         );
       }
 
@@ -840,8 +969,1114 @@ export const deleteEventService = async (
     },
 
     {
-      isolationLevel:
-        Prisma.TransactionIsolationLevel.Serializable,
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+    },
+  );
+};
+
+// ======================================================
+// PREVIEW AND SUBMIT EVENT
+// ======================================================
+
+export const submitEventService = async (
+  businessId: string,
+  eventId: string,
+) => {
+  return prisma.$transaction(
+    async (tx) => {
+      // STEP 1 - Find event and verify ownership
+      const existingEvent = await tx.event.findFirst({
+        where: {
+          id: eventId,
+          businessDetailsId: businessId,
+
+          isDeleted: false,
+          deletedAt: null,
+        },
+      });
+
+      if (!existingEvent) {
+        throw new EventServiceError("Event not found", 404);
+      }
+
+      // STEP 2 - Prevent duplicate submission
+      if (existingEvent.status === "SUBMITTED") {
+        throw new EventServiceError(
+          "Event is already submitted for review",
+          409,
+        );
+      }
+
+      // STEP 3 - Validate event status
+      if (
+        existingEvent.status !== "DRAFT" &&
+        existingEvent.status !== "REJECTED"
+      ) {
+        throw new EventServiceError(
+          "Only draft or rejected events can be submitted",
+          409,
+        );
+      }
+
+      // STEP 4 - Submit event
+      const submittedAt = new Date();
+
+      const updatedEvent = await tx.event.updateMany({
+        where: {
+          id: eventId,
+          businessDetailsId: businessId,
+
+          isDeleted: false,
+          deletedAt: null,
+
+          status: {
+            in: ["DRAFT", "REJECTED"],
+          },
+        },
+
+        data: {
+          status: "SUBMITTED",
+          submittedAt,
+          rejectionReason: null,
+        },
+      });
+
+      if (updatedEvent.count !== 1) {
+        throw new EventServiceError(
+          "Event is no longer available for submission",
+          409,
+        );
+      }
+
+      // STEP 5 - Return submitted event
+      const event = await tx.event.findUniqueOrThrow({
+        where: {
+          id: eventId,
+        },
+
+        include: eventDetailsInclude,
+      });
+
+      return event;
+    },
+
+    {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+
+      maxWait: 5000,
+      timeout: 30000,
+    },
+  );
+};
+
+// ======================================================
+// ORGANIZER PUBLISH EVENT
+// ======================================================
+
+export const publishEventService = async (
+  businessId: string,
+  eventId: string,
+) => {
+  return prisma.$transaction(
+    async (tx) => {
+      // STEP 1 - Find event and verify organizer ownership
+      const existingEvent = await tx.event.findFirst({
+        where: {
+          id: eventId,
+          businessDetailsId: businessId,
+          isDeleted: false,
+
+          deletedAt: null,
+        },
+
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          approvedAt: true,
+          publishedAt: true,
+          rejectionReason: true,
+        },
+      });
+
+      // STEP 2 - Check event exists
+      if (!existingEvent) {
+        throw new EventServiceError("Event not found", 404);
+      }
+
+      // STEP 3 - Prevent duplicate publishing
+      if (existingEvent.status === "PUBLISHED") {
+        throw new EventServiceError("Event is already published", 409);
+      }
+
+      // STEP 4 - Check rejected status
+      if (existingEvent.status === "REJECTED") {
+        throw new EventServiceError(
+          "Rejected events cannot be published. Please update and resubmit the event for approval.",
+          409,
+        );
+      }
+
+      // STEP 5 - Only approved events can be published
+      if (existingEvent.status !== "APPROVED") {
+        throw new EventServiceError(
+          "Only admin-approved events can be published",
+          409,
+        );
+      }
+
+      // STEP 6 - Verify event has an upcoming schedule
+      const upcomingDate = await tx.eventDate.findFirst({
+        where: {
+          eventId,
+          status: "SCHEDULED",
+
+          startDateTime: {
+            gt: new Date(),
+          },
+        },
+
+        select: {
+          id: true,
+        },
+      });
+
+      if (!upcomingDate) {
+        throw new EventServiceError(
+          "Event must have at least one upcoming scheduled date before publishing",
+          400,
+        );
+      }
+
+      // STEP 7 - Generate publishing timestamp
+      const publishedAt = new Date();
+
+      // STEP 8 - Update event status
+      const updatedEvent = await tx.event.updateMany({
+        where: {
+          id: eventId,
+          businessDetailsId: businessId,
+          isDeleted: false,
+
+          deletedAt: null,
+          status: "APPROVED",
+        },
+
+        data: {
+          status: "PUBLISHED",
+          publishedAt,
+          rejectionReason: null,
+        },
+      });
+
+      // STEP 9 - Prevent concurrent publishing
+      if (updatedEvent.count !== 1) {
+        throw new EventServiceError(
+          "Event status has changed. Please refresh and try again.",
+          409,
+        );
+      }
+
+      // STEP 10 - Return published event
+      const event = await tx.event.findUniqueOrThrow({
+        where: {
+          id: eventId,
+        },
+
+        select: {
+          id: true,
+          title: true,
+          eventDurationType: true,
+          tripType: true,
+          status: true,
+          submittedAt: true,
+          approvedAt: true,
+          publishedAt: true,
+          rejectionReason: true,
+          updatedAt: true,
+        },
+      });
+
+      return event;
+    },
+
+    {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+
+      maxWait: 5000,
+
+      timeout: 30000,
+    },
+  );
+};
+
+// ======================================================
+// PAUSE EVENT SERVICE
+// ======================================================
+
+export const pauseEventService = async (
+  businessId: string,
+  eventId: string,
+  pauseReason: string,
+) => {
+  return prisma.$transaction(
+    async (tx) => {
+      const event = await tx.event.findFirst({
+        where: {
+          id: eventId,
+          businessDetailsId: businessId,
+          isDeleted: false,
+
+          deletedAt: null,
+        },
+        select: {
+          id: true,
+          title: true,
+          status: true,
+        },
+      });
+
+      if (!event) {
+        throw new EventServiceError("Event not found", 404);
+      }
+
+      if (event.status === "PAUSED") {
+        throw new EventServiceError("Event is already paused", 409);
+      }
+
+      if (event.status !== "PUBLISHED") {
+        throw new EventServiceError("Only published events can be paused", 400);
+      }
+      const now = new Date();
+
+      const reason = pauseReason.trim();
+
+      if (!reason) {
+        throw new EventServiceError("Pause reason is required", 400);
+      }
+      const updated = await tx.event.updateMany({
+        where: {
+          id: eventId,
+          businessDetailsId: businessId,
+          isDeleted: false,
+
+          deletedAt: null,
+          status: "PUBLISHED",
+        },
+        data: {
+          status: "PAUSED",
+          pausedAt: now,
+          pauseReason: reason,
+        },
+      });
+
+      if (updated.count !== 1) {
+        throw new EventServiceError("Event status changed. Please retry.", 409);
+      }
+      await syncPublishedReactivationLifecycle(
+        tx,
+        eventId,
+        "PAUSED",
+        now,
+        reason,
+      );
+
+      return tx.event.findUniqueOrThrow({
+        where: {
+          id: eventId,
+        },
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          eventReactiveStatus: true,
+          pausedAt: true,
+          pauseReason: true,
+          updatedAt: true,
+        },
+      });
+    },
+    {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      maxWait: 5000,
+      timeout: 15000,
+    },
+  );
+};
+
+// ======================================================
+// COMPLETE EVENT SERVICE
+// ======================================================
+
+export const completeEventService = async (
+  businessId: string,
+  eventId: string,
+  eventDateId: string,
+) => {
+  return prisma.$transaction(
+    async (tx) => {
+      const now = new Date();
+
+      // Check event ownership
+
+      const event = await tx.event.findFirst({
+        where: {
+          id: eventId,
+          businessDetailsId: businessId,
+
+          isDeleted: false,
+          deletedAt: null,
+        },
+        select: {
+          id: true,
+          title: true,
+          status: true,
+        },
+      });
+
+      if (!event) {
+        throw new EventServiceError("Event not found", 404);
+      }
+
+      if (event.status !== "PUBLISHED" && event.status !== "PAUSED") {
+        throw new EventServiceError(
+          "Only published or paused events can be completed",
+          400,
+        );
+      }
+
+      // Check selected event occurrence
+
+      const eventDate = await tx.eventDate.findFirst({
+        where: {
+          id: eventDateId,
+          eventId: eventId,
+        },
+      });
+
+      if (!eventDate) {
+        throw new EventServiceError("Event date not found", 404);
+      }
+
+      if (eventDate.status === "COMPLETED") {
+        throw new EventServiceError(
+          "This event date is already completed",
+          409,
+        );
+      }
+
+      if (eventDate.status !== "SCHEDULED") {
+        throw new EventServiceError(
+          `Cannot complete an event date with status ${eventDate.status}`,
+          400,
+        );
+      }
+
+      // Prevent completion before event starts
+
+      if (eventDate.startDateTime > now) {
+        throw new EventServiceError("Event has not started yet", 400);
+      }
+
+      if (!eventDate.endDateTime) {
+        throw new EventServiceError("Event end date and time is required", 400);
+      }
+
+      // Event has already reached expiry time
+
+      if (eventDate.endDateTime <= now) {
+        throw new EventServiceError("Event end time has passed", 409);
+      }
+
+      // Complete selected event occurrence
+
+      const updatedDate = await tx.eventDate.updateMany({
+        where: {
+          id: eventDateId,
+          eventId: eventId,
+          status: "SCHEDULED",
+        },
+        data: {
+          status: "COMPLETED",
+          completedAt: now,
+        },
+      });
+
+      if (updatedDate.count !== 1) {
+        throw new EventServiceError(
+          "Event date status changed. Please retry.",
+          409,
+        );
+      }
+
+      // Check remaining scheduled occurrences
+
+      const remainingDates = await tx.eventDate.count({
+        where: {
+          eventId: eventId,
+          status: "SCHEDULED",
+        },
+      });
+
+      // Complete parent event only when
+      // no scheduled occurrences remain
+
+      if (remainingDates === 0) {
+        const updatedEvent = await tx.event.updateMany({
+          where: {
+            id: eventId,
+            businessDetailsId: businessId,
+            isDeleted: false,
+
+            deletedAt: null,
+            status: {
+              in: ["PUBLISHED", "PAUSED"],
+            },
+          },
+          data: {
+            status: "COMPLETED",
+            completedAt: now,
+          },
+        });
+
+        if (updatedEvent.count !== 1) {
+          throw new EventServiceError(
+            "Event status changed. Please retry.",
+            409,
+          );
+        }
+        await syncPublishedReactivationLifecycle(tx, eventId, "COMPLETED", now);
+      }
+
+      const result = await tx.event.findUniqueOrThrow({
+        where: {
+          id: eventId,
+        },
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          eventReactiveStatus: true,
+          completedAt: true,
+          updatedAt: true,
+        },
+      });
+
+      return {
+        ...result,
+        eventDateId,
+        eventDateStatus: "COMPLETED",
+        eventDateCompletedAt: now,
+        remainingScheduledDates: remainingDates,
+      };
+    },
+    {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      maxWait: 5000,
+      timeout: 15000,
+    },
+  );
+};
+
+// ======================================================
+// AUTO EXPIRE EVENT SERVICE
+// ======================================================
+
+export const expireEventsService = async () => {
+  const now = new Date();
+
+  // Find occurrences whose end date and time
+  // has reached or passed the current time.
+
+  const expiredDates = await prisma.eventDate.findMany({
+    where: {
+      status: "SCHEDULED",
+
+      endDateTime: {
+        lte: now,
+      },
+
+      event: {
+        is: {
+          isDeleted: false,
+
+          deletedAt: null,
+          status: {
+            in: ["PUBLISHED", "PAUSED"],
+          },
+        },
+      },
+    },
+    select: {
+      id: true,
+      eventId: true,
+    },
+    orderBy: {
+      endDateTime: "asc",
+    },
+    take: 200,
+  });
+
+  if (expiredDates.length === 0) {
+    return {
+      expiredDateCount: 0,
+      expiredEventCount: 0,
+      failedEventCount: 0,
+    };
+  }
+
+  // Unique parent event IDs
+
+  const eventIds = [...new Set(expiredDates.map((date) => date.eventId))];
+
+  let expiredDateCount = 0;
+  let expiredEventCount = 0;
+  let failedEventCount = 0;
+
+  for (const eventId of eventIds) {
+    try {
+      const result = await prisma.$transaction(
+        async (tx) => {
+          const event = await tx.event.findFirst({
+            where: {
+              id: eventId,
+              isDeleted: false,
+
+              deletedAt: null,
+              status: {
+                in: ["PUBLISHED", "PAUSED"],
+              },
+            },
+            select: {
+              id: true,
+            },
+          });
+
+          if (!event) {
+            return {
+              expiredDates: 0,
+              expiredEvents: 0,
+            };
+          }
+
+          // Expire all overdue scheduled dates
+          // belonging to this event
+
+          const updatedDates = await tx.eventDate.updateMany({
+            where: {
+              eventId: eventId,
+              status: "SCHEDULED",
+              endDateTime: {
+                lte: now,
+              },
+            },
+            data: {
+              status: "EXPIRED",
+              expiredAt: now,
+            },
+          });
+
+          if (updatedDates.count === 0) {
+            return {
+              expiredDates: 0,
+              expiredEvents: 0,
+            };
+          }
+
+          // Check whether another occurrence remains
+
+          const remainingDates = await tx.eventDate.count({
+            where: {
+              eventId: eventId,
+              status: "SCHEDULED",
+            },
+          });
+
+          let updatedEventCount = 0;
+
+          // Expire parent event only when
+          // all scheduled occurrences have ended
+
+          if (remainingDates === 0) {
+            const updatedEvent = await tx.event.updateMany({
+              where: {
+                id: eventId,
+                isDeleted: false,
+
+                deletedAt: null,
+                status: {
+                  in: ["PUBLISHED", "PAUSED"],
+                },
+              },
+              data: {
+                status: "EXPIRED",
+                expiredAt: now,
+              },
+            });
+
+            updatedEventCount = updatedEvent.count;
+            if (updatedEventCount > 0) {
+              await syncPublishedReactivationLifecycle(
+                tx,
+                eventId,
+                "EXPIRED",
+                now,
+              );
+            }
+          }
+
+          return {
+            expiredDates: updatedDates.count,
+            expiredEvents: updatedEventCount,
+          };
+        },
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+          maxWait: 5000,
+          timeout: 15000,
+        },
+      );
+
+      expiredDateCount += result.expiredDates;
+      expiredEventCount += result.expiredEvents;
+    } catch (error) {
+      failedEventCount++;
+
+      console.error(`[EVENT EXPIRY] Failed for event ${eventId}:`, error);
     }
+  }
+
+  return {
+    expiredDateCount,
+    expiredEventCount,
+    failedEventCount,
+  };
+};
+
+// ======================================================
+// CANCEL NORMAL EVENT SERVICE
+// ======================================================
+
+export const cancelEventService = async (
+  businessId: string,
+  eventId: string,
+  input: CancelEventInput,
+) => {
+  return prisma.$transaction(
+    async (tx) => {
+      const now = new Date();
+
+      const { eventDateId, cancellationReason } = input;
+
+      // STEP 1 - Check event ownership
+
+      const event = await tx.event.findFirst({
+        where: {
+          id: eventId,
+          businessDetailsId: businessId,
+          isDeleted: false,
+          deletedAt: null,
+        },
+
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          eventReactiveStatus: true,
+        },
+      });
+
+      if (!event) {
+        throw new EventServiceError("Event not found", 404);
+      }
+
+      // STEP 2 - Prevent duplicate cancellation
+
+      if (event.status === "CANCELLED") {
+        throw new EventServiceError("Event is already cancelled", 409);
+      }
+
+      // STEP 3 - Validate parent event status
+
+      if (event.status !== "PUBLISHED" && event.status !== "PAUSED") {
+        throw new EventServiceError(
+          "Only published or paused events can be cancelled",
+          409,
+        );
+      }
+
+      // STEP 4 - Find selected event date
+
+      const eventDate = await tx.eventDate.findFirst({
+        where: {
+          id: eventDateId,
+          eventId,
+        },
+      });
+
+      if (!eventDate) {
+        throw new EventServiceError("Event date not found", 404);
+      }
+
+      // STEP 5 - Only allow original event dates
+
+      if (eventDate.reactivationId !== null) {
+        throw new EventServiceError(
+          "Please use the reactivation cancellation API for this event date",
+          409,
+        );
+      }
+
+      // STEP 6 - Prevent duplicate date cancellation
+
+      if (eventDate.status === "CANCELLED") {
+        throw new EventServiceError(
+          "This event date is already cancelled",
+          409,
+        );
+      }
+
+      // STEP 7 - Validate event date status
+
+      if (eventDate.status !== "SCHEDULED") {
+        throw new EventServiceError(
+          `Cannot cancel an event date with status ${eventDate.status}`,
+          409,
+        );
+      }
+
+      // STEP 8 - Validate event end time
+
+      if (eventDate.endDateTime && eventDate.endDateTime <= now) {
+        throw new EventServiceError("Event end time has passed", 409);
+      }
+
+      // STEP 9 - Check active bookings
+
+      const activeBookings = await tx.eventBooking.count({
+        where: {
+          eventId,
+          eventDateId,
+
+          status: {
+            in: [
+              "PENDING",
+              "PAYMENT_PENDING",
+              "CONFIRMED",
+              "REFUND_PENDING",
+              "ATTENDED",
+            ],
+          },
+        },
+      });
+
+      if (activeBookings > 0) {
+        throw new EventServiceError(
+          "This event date has active bookings. Resolve bookings and refunds before cancellation.",
+          409,
+        );
+      }
+
+      // STEP 10 - Cancel selected event date
+
+      const updatedDate = await tx.eventDate.updateMany({
+        where: {
+          id: eventDateId,
+          eventId,
+          reactivationId: null,
+          status: "SCHEDULED",
+        },
+
+        data: {
+          status: "CANCELLED",
+          cancelledAt: now,
+          cancellationReason,
+        },
+      });
+
+      if (updatedDate.count !== 1) {
+        throw new EventServiceError(
+          "Event date status changed. Please retry.",
+          409,
+        );
+      }
+
+      // STEP 11 - Check remaining scheduled dates
+
+      const remainingDates = await tx.eventDate.count({
+        where: {
+          eventId,
+          status: "SCHEDULED",
+        },
+      });
+
+      // STEP 12 - Finalize parent event only
+      // when no scheduled dates remain
+
+      if (remainingDates === 0) {
+        const originalDates = await tx.eventDate.findMany({
+          where: {
+            eventId,
+            reactivationId: null,
+          },
+
+          select: {
+            status: true,
+          },
+        });
+
+        const hasCompletedDate = originalDates.some(
+          (date) => date.status === "COMPLETED",
+        );
+
+        const hasExpiredDate = originalDates.some(
+          (date) => date.status === "EXPIRED",
+        );
+
+        // Calculate final parent status
+
+        const finalStatus = hasCompletedDate
+          ? "COMPLETED"
+          : hasExpiredDate
+            ? "EXPIRED"
+            : "CANCELLED";
+
+        const updatedEvent = await tx.event.updateMany({
+          where: {
+            id: eventId,
+            businessDetailsId: businessId,
+            isDeleted: false,
+            deletedAt: null,
+            status: event.status,
+          },
+
+          data: {
+            status: finalStatus,
+
+            cancelledAt: finalStatus === "CANCELLED" ? now : null,
+
+            cancellationReason:
+              finalStatus === "CANCELLED" ? cancellationReason : null,
+
+            completedAt: finalStatus === "COMPLETED" ? now : null,
+
+            expiredAt: finalStatus === "EXPIRED" ? now : null,
+          },
+        });
+
+        if (updatedEvent.count !== 1) {
+          throw new EventServiceError(
+            "Event status changed. Please retry.",
+            409,
+          );
+        }
+      }
+
+      // STEP 13 - Fetch updated event
+
+      const result = await tx.event.findUniqueOrThrow({
+        where: {
+          id: eventId,
+        },
+
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          eventReactiveStatus: true,
+
+          cancelledAt: true,
+          cancellationReason: true,
+
+          pausedAt: true,
+          pauseReason: true,
+
+          completedAt: true,
+          expiredAt: true,
+
+          updatedAt: true,
+        },
+      });
+
+      // STEP 14 - Return response
+
+      return {
+        ...result,
+
+        eventDateId,
+
+        eventDateStatus: "CANCELLED",
+
+        eventDateCancelledAt: now,
+
+        eventDateCancellationReason: cancellationReason,
+
+        remainingScheduledDates: remainingDates,
+      };
+    },
+
+    {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+
+      maxWait: 5000,
+
+      timeout: 15000,
+    },
+  );
+};
+
+// ======================================================
+// RESUME PAUSED EVENT SERVICE
+// ======================================================
+
+export const resumeEventService = async (
+  businessId: string,
+  eventId: string,
+) => {
+  return prisma.$transaction(
+    async (tx) => {
+      const now = new Date();
+
+      // ==========================================
+      // STEP 1 - VALIDATE EVENT OWNERSHIP
+      // ==========================================
+
+      const event = await tx.event.findFirst({
+        where: {
+          id: eventId,
+          businessDetailsId: businessId,
+          isDeleted: false,
+          deletedAt: null,
+        },
+
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          eventReactiveStatus: true,
+        },
+      });
+
+      if (!event) {
+        throw new EventServiceError("Event not found", 404);
+      }
+
+      // ==========================================
+      // STEP 2 - VALIDATE EVENT STATUS
+      // ==========================================
+
+      if (event.status === "PUBLISHED") {
+        throw new EventServiceError("Event is already published", 409);
+      }
+
+      if (event.status !== "PAUSED") {
+        throw new EventServiceError("Only paused events can be resumed", 409);
+      }
+
+      // ==========================================
+      // STEP 3 - CHECK ACTIVE EVENT DATES
+      // ==========================================
+
+      const scheduledDates = await tx.eventDate.count({
+        where: {
+          eventId,
+
+          status: "SCHEDULED",
+
+          OR: [
+            {
+              endDateTime: {
+                gt: now,
+              },
+            },
+            {
+              endDateTime: null,
+
+              startDateTime: {
+                gt: now,
+              },
+            },
+          ],
+        },
+      });
+
+      if (scheduledDates === 0) {
+        throw new EventServiceError(
+          "No active scheduled dates available. Please reactivate the event with new dates.",
+          409,
+        );
+      }
+
+      // ==========================================
+      // STEP 4 - RESUME EVENT
+      // ==========================================
+
+      const updatedEvent = await tx.event.updateMany({
+        where: {
+          id: eventId,
+
+          businessDetailsId: businessId,
+
+          isDeleted: false,
+
+          deletedAt: null,
+
+          status: "PAUSED",
+        },
+
+        data: {
+          status: "PUBLISHED",
+          pausedAt: null,
+          pauseReason: null,
+          resumedAt: now,
+        },
+      });
+
+      if (updatedEvent.count !== 1) {
+        throw new EventServiceError("Event status changed. Please retry.", 409);
+      }
+
+      // ==========================================
+      // STEP 5 - SYNC REACTIVATION LIFECYCLE
+      // ==========================================
+
+      await syncPublishedReactivationLifecycle(tx, eventId, "PUBLISHED", now);
+
+      // ==========================================
+      // STEP 6 - RETURN UPDATED EVENT
+      // ==========================================
+
+      return tx.event.findUniqueOrThrow({
+        where: {
+          id: eventId,
+        },
+
+        select: {
+          id: true,
+
+          title: true,
+
+          status: true,
+
+          eventReactiveStatus: true,
+
+          pausedAt: true,
+
+          pauseReason: true,
+          resumedAt: true,
+          publishedAt: true,
+
+          updatedAt: true,
+        },
+      });
+    },
+
+    {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+
+      maxWait: 5000,
+
+      timeout: 15000,
+    },
   );
 };

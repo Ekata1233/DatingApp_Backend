@@ -10,14 +10,11 @@ import {
   EventDressCode,
   EventCancellationPolicy,
   EventSafetyOption,
-  TravelType,
-  RoomSharing,
-  MealType,
-  TripLevel,
-  TripNightType,
-  TripStopTag,
+  type Prisma,
   TripType,
   EventStatus,
+   EventDateStatus,
+  EventReactiveStatus,
 } from "@prisma/client";
 
 // Common validators
@@ -122,7 +119,7 @@ const eventVenueSchema = z.object({
   venueType: z.nativeEnum(VenueType).nullable().optional(),
   venueCapacity: capacity,
 
-  whySpecial: optionalText,
+  whySpecial: stringArray.optional(),
   tags: stringArray.optional(),
   photoUrl: optionalText,
 
@@ -137,202 +134,51 @@ const eventVenueSchema = z.object({
   longitude: z.number().min(-180).max(180).nullable().optional(),
 }).strict();
 
-// Event Experience
 const eventExperienceSchema = z.object({
+  icon: optionalText,
+  time: optionalText,
   title: optionalText,
   description: optionalText,
   photoUrl: optionalText,
   tags: stringArray.optional(),
+  location: optionalText,
   sortOrder,
 }).strict();
 
-// Trip Stop
-const tripStopSchema = z.object({
-  title: optionalText,
-  description: optionalText,
-  timeLabel: optionalText,
-  icon: optionalText,
-  tag: z.nativeEnum(TripStopTag).default("NONE"),
-  photoUrl: optionalText,
-  sortOrder,
-}).strict();
+type TripDayInput = Omit<
+  Prisma.TripDayUncheckedCreateWithoutTripDetailsInput,
+  "id" | "stayId" | "stops" | "games"
+> & {
+  stayRef?: string | null;
+  stops?: Prisma.TripStopCreateWithoutTripDayInput[];
+  games?: Prisma.TripGameCreateWithoutTripDayInput[];
+};
 
-// Trip Game
-const tripGameSchema = z.object({
-  icon: optionalText,
-  name: optionalText,
-  howItPlays: optionalText,
-  whyItWorks: optionalText,
-  sortOrder,
-}).strict();
+type TripDetailsPayload = Omit<
+  Prisma.TripDetailsUncheckedCreateWithoutEventInput,
+  "id" | "days" | "stays" | "places" | "roomOptions"
+> & {
+  days?: TripDayInput[];
+  stays?: (Prisma.TripStayUncheckedCreateWithoutTripDetailsInput & {
+    clientRef: string;
+  })[];
+  places?: (Omit<Prisma.TripPlaceCreateWithoutTripDetailsInput, "whySpecial"> & {
+    whySpecial?: string[];
+  })[];
+  roomOptions?: Prisma.TripRoomOptionCreateWithoutTripDetailsInput[];
+};
 
-// Trip Day
-const tripDaySchema = z.object({
-  dayNumber: z.number().int().min(1),
-  headline: optionalText,
-  photoUrl: optionalText,
+// Accept draft trip details.
+// Pickup city is supported for SINGLE_DAY and MULTI_DAY.
 
-  highlightPhotos: stringArray.optional(),
-
-  mealsIncluded: z.array(
-    z.nativeEnum(MealType)
-  ).optional(),
-
-  level: z.nativeEnum(TripLevel).nullable().optional(),
-
-  nightType: z.nativeEnum(
-    TripNightType
-  ).nullable().optional(),
-
-  // API-only reference used to connect TripStay
-  stayRef: z.string().min(1).nullable().optional(),
-
-  stops: z.array(tripStopSchema).optional(),
-  games: z.array(tripGameSchema).optional(),
-}).strict();
-
-// Trip Stay
-const tripStaySchema = z.object({
-  // API-only temporary reference
-  clientRef: z.string().min(1),
-
-  stayName: optionalText,
-  area: optionalText,
-  tagline: optionalText,
-
-  photos: stringArray.optional(),
-  amenities: stringArray.optional(),
-
-  checkIn: optionalText,
-  checkOut: optionalText,
-
-  address: optionalText,
-  contact: optionalText,
-}).strict();
-
-// Trip Place
-const tripPlaceSchema = z.object({
-  icon: optionalText,
-  name: optionalText,
-  when: optionalText,
-  whySpecial: optionalText,
-  tags: stringArray.optional(),
-  photoUrl: optionalText,
-  sortOrder,
-}).strict();
-
-// Trip Room Option
-const tripRoomOptionSchema = z.object({
-  name: optionalText,
-  shortNote: optionalText,
-
-  upgradePrice: z.number()
-    .min(0)
-    .max(9999999999.99)
-    .default(0),
-
-  isIncluded: z.boolean().default(false),
-  sortOrder,
-}).strict();
-
-// Complete Trip Details
-const tripDetailsSchema = z.object({
-  totalDays: z.number().int().min(2).default(2),
-
-  travelBy: z.nativeEnum(TravelType).nullable().optional(),
-
-  // Pickup
-  pickupCity: optionalText,
-  pickupPoint: optionalText,
-  exactPickupSpot: optionalText,
-  pickupMapsLink: optionalText,
-
-  pickupLatitude: z.number()
-    .min(-90).max(90).nullable().optional(),
-
-  pickupLongitude: z.number()
-    .min(-180).max(180).nullable().optional(),
-
-  // Destination
-  destinationPlace: optionalText,
-  destinationArea: optionalText,
-  journeyThere: optionalText,
-  journeyBack: optionalText,
-  destinationIcon: optionalText,
-
-  // Drop
-  dropCity: optionalText,
-  dropPoint: optionalText,
-
-  // Rooms
-  roomSharing: z.nativeEnum(RoomSharing).nullable().optional(),
-  stayTile: optionalText,
-  mealsTile: optionalText,
-
-  // Transport
-  vehiclePhotos: stringArray.optional(),
-
-  // Required according to your existing Prisma model
-  vehicle: text,
-
-  vehicleOperator: optionalText,
-  vehicleModel: optionalText,
-  vehicleCapacity: capacity,
-
-  vehicleSpecs: stringArray.optional(),
-  onBoard: stringArray.optional(),
-
-  safetyNoteTitle: optionalText,
-  safetyNote: optionalText,
-
-  // Nested relations
-  days: z.array(tripDaySchema).optional(),
-  stays: z.array(tripStaySchema).optional(),
-  places: z.array(tripPlaceSchema).optional(),
-  roomOptions: z.array(tripRoomOptionSchema).optional(),
-}).strict().superRefine((data, ctx) => {
-  const refs = (data.stays ?? []).map(
-    (stay) => stay.clientRef
+const tripDetailsSchema = z
+  .object({
+    pickupCity: optionalText,
+  })
+  .passthrough()
+  .transform(
+    (details) => details as TripDetailsPayload,
   );
-
-  if (new Set(refs).size !== refs.length) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["stays"],
-      message: "Duplicate stay references",
-    });
-  }
-
-  const dayNumbers = (data.days ?? []).map(
-    (day) => day.dayNumber
-  );
-
-  if (new Set(dayNumbers).size !== dayNumbers.length) {
-    ctx.addIssue({
-      code: "custom",
-      path: ["days"],
-      message: "Duplicate trip day numbers",
-    });
-  }
-
-  for (const day of data.days ?? []) {
-    if (day.dayNumber > data.totalDays) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["days"],
-        message: "Day number exceeds total trip days",
-      });
-    }
-
-    if (day.stayRef && !refs.includes(day.stayRef)) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["days"],
-        message: `Invalid stay reference: ${day.stayRef}`,
-      });
-    }
-  }
-});
 
 // Event FAQ
 const eventFAQSchema = z.object({
@@ -435,7 +281,7 @@ export const saveEventSchema = z.object({
   hostSpeciality: optionalText,
   hostLanguages: stringArray.optional(),
   hostMessage: optionalText,
-  afterEventLine: optionalText,
+  afterEventLine: stringArray.optional(),
 
   // Cancellation
   cancellationPolicy: z.nativeEnum(
@@ -466,6 +312,7 @@ export const saveEventSchema = z.object({
 }).strict();
 
 // GET all events query validation
+// GET all events query validation
 export const getEventsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
 
@@ -478,9 +325,69 @@ export const getEventsQuerySchema = z.object({
 
   categoryId: uuid.optional(),
 
+  city: z.string().trim().min(1).optional(),
+
+  // Event status filter
   status: z.nativeEnum(EventStatus).optional(),
+
+  // Event date status filter - NEW
+  eventDateStatus: z.nativeEnum(EventDateStatus).optional(),
+
+  eventReactiveStatus: z
+    .nativeEnum(EventReactiveStatus)
+    .optional(),
 
   search: z.string().trim().optional(),
 }).strict();
 
 export const eventIdSchema = uuid;
+
+
+// ======================================================
+// PAUSE EVENT VALIDATION
+// ======================================================
+
+export const pauseEventSchema = z.object({
+  pauseReason: z
+    .string()
+    .trim()
+    .min(1, "Pause reason is required")
+    .max(1000, "Pause reason cannot exceed 1000 characters"),
+}).strict();
+
+// ======================================================
+// COMPLETE EVENT VALIDATION
+// ======================================================
+
+export const completeEventSchema = z.object({
+  eventDateId: z
+    .string()
+    .uuid("Invalid event date ID"),
+}).strict();
+
+// ======================================================
+// CANCEL EVENT VALIDATION
+// ======================================================
+
+export const cancelEventSchema = z
+  .object({
+    eventDateId: z.string().uuid({
+      message: "Invalid event date ID",
+    }),
+
+    cancellationReason: z
+      .string()
+      .trim()
+      .min(1, "Cancellation reason is required")
+      .max(
+        1000,
+        "Cancellation reason cannot exceed 1000 characters",
+      ),
+  })
+  .strict();
+
+
+
+
+
+

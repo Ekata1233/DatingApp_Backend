@@ -67,6 +67,7 @@ model User {
   employmentVerifications          EmploymentVerification?
   EventBooking                     EventBooking[]
   eventReviews                     EventReview[]
+  businessReviews                  BusinessReview[]
   receivedNotifications            Notification[]                  @relation("ReceivedNotifications")
   sentNotifications                Notification[]                  @relation("SentNotifications")
   rosePurchases                    RosePurchase[]
@@ -129,6 +130,10 @@ model User {
   relationshipsAsUser2             UserRelationship[]              @relation("RelationshipUser2")
   skills                           UserSkill[]
   verifications                    UserVerification[]
+  eventWaitlists                   EventWaitlist[]
+  eventLikes                       EventLike[]
+  eventBookingGuests               EventBookingGuest[]
+  eventReports                     EventReport[]
   intention                        IntentionOption?                @relation(fields: [intentionId], references: [id])
   waitlist                         Waitlist?
 
@@ -2352,15 +2357,19 @@ model SupportFaq {
 }
 
 model GlobalAmount {
-  id                   String   @id @default(uuid()) @db.Uuid
-  gst                  Decimal  @default(18) @db.Decimal(5, 2)
-  eventPlatformFee     Decimal  @default(2) @db.Decimal(10, 2)
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
-  freeProfileLimit     Int      @default(0)
-  premiumProfileLimit  Int      @default(25)
-  vipEliteProfileLimit Int      @default(100)
-  vipProfileLimit      Int      @default(50)
+  id                   String  @id @default(uuid()) @db.Uuid
+  gst                  Decimal @default(18) @db.Decimal(5, 2)
+  gstTCS               Decimal @default(0.5) @db.Decimal(5, 2)
+  tds                  Decimal @default(0.1) @db.Decimal(5, 2)
+  eventPlatformFee     Decimal @default(2) @db.Decimal(10, 2)
+  welvorsCommission    Decimal @default(20) @db.Decimal(5, 2)
+  freeProfileLimit     Int     @default(0)
+  premiumProfileLimit  Int     @default(25)
+  vipEliteProfileLimit Int     @default(100)
+  vipProfileLimit      Int     @default(50)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   @@map("global_amount")
 }
@@ -2953,6 +2962,7 @@ enum TransactionSource {
   WALLET_COMPLIMENT
   WALLET_ROSE
   WALLET_DATE_PLAN
+  EVENT_CANCELLATION
 }
 
 enum MessageType {
@@ -3000,6 +3010,7 @@ enum NotificationType {
   DATE_INVITE
   EVENT_CONFIRM
   EVENT_CANCEL
+  EVENT_HOST_CHANGED
   DATE_CANCELLED
   RELATIONSHIP_TAG_PROPOSAL
   RELATIONSHIP_TAG_ACCEPTED

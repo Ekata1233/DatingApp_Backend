@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { z } from "zod";
 import { getOrganizerStepName } from "../onboarding/organizer/organizer-progress";
 
 import {
@@ -6,6 +7,7 @@ import {
   verifyPartnerOtp,
   selectPartnerRole,
   partnerLogoutService,
+  savePartnerDeviceTokenService,
 } from "./partnerAuth.service";
 
 import {
@@ -78,6 +80,10 @@ export const verifyOtp = async (
 
     const status = result.is_register ? 201 : 200;
     const message = result.is_register ? "Registration successful" : "Login successful";
+    const roleFlags = {
+      isOrganizer: result.role === "ORGANIZER",
+      isHost: result.role === "HOST",
+    };
 
     if (result.type === "HOST") {
       const { token, partner, pendingInvitations, hostData, ...data } = result;
@@ -94,11 +100,11 @@ export const verifyOtp = async (
         message,
         token,
         Host_Data,
-        data: { Organizer_Data: partner, ...data },
+        data: { Organizer_Data: partner, ...data, ...roleFlags },
       });
     }
 
-    const { token, partner, role, onboardingStep, onboardingCompleted, is_register, isOrganizer, isHost, nextScreen } = result;
+    const { token, partner, role, onboardingStep, onboardingCompleted, is_register, nextScreen } = result;
     const { businesses, hosts, ...profile } = partner;
 
     return res.status(status).json({
@@ -111,8 +117,7 @@ export const verifyOtp = async (
         onboardingStep,
         onboardingCompleted,
         is_register,
-        isOrganizer,
-        isHost,
+        ...roleFlags,
         nextScreen,
         nextStep: result.role === "ORGANIZER" && !result.onboardingCompleted
           ? getOrganizerStepName(result.onboardingStep)
@@ -182,6 +187,33 @@ export const selectRole = async (
     });
   }
 };
+
+const partnerDeviceTokenSchema = z.object({
+  deviceToken: z.string().trim().min(1),
+});
+
+export async function savePartnerDeviceToken(req: PartnerRequest, res: Response) {
+  const partner = req.partner;
+  if (!partner) {
+    return res.status(401).json({ success: false, message: "Partner authentication required" });
+  }
+
+  const body = partnerDeviceTokenSchema.safeParse(req.body);
+  if (!body.success) {
+    return res.status(400).json({ success: false, message: "A non-empty deviceToken is required" });
+  }
+
+  try {
+    const saved = await savePartnerDeviceTokenService(partner.id, partner.sessionId, body.data.deviceToken);
+    if (!saved) {
+      return res.status(401).json({ success: false, message: "Partner session expired" });
+    }
+    return res.json({ success: true, message: "Device token saved successfully" });
+  } catch (error) {
+    console.error("Failed to save partner device token", error);
+    return res.status(500).json({ success: false, message: "Failed to save device token" });
+  }
+}
 
 // ======================================================
 // 4. LOGOUT
