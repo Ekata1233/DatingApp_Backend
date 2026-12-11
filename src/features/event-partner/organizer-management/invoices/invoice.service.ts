@@ -161,7 +161,8 @@ const successfulRefundStatuses: Prisma.EventBookingWhereInput =
     sales,
     refunds,
     eventGroups,
-    agreements,
+    agreement,
+    globalAmount,
   ] = await prisma.$transaction([
     prisma.eventBooking.aggregate({
       where: salesWhere,
@@ -192,67 +193,18 @@ const successfulRefundStatuses: Prisma.EventBookingWhereInput =
   },
     }),
 
-    prisma.partnerAgreement.findMany({
-      where: {
-        businessId,
-
-        status: {
-          in: [
-            "SIGNED",
-            "EXPIRED",
-            "TERMINATED",
-          ],
-        },
-
-        signedAt: {
-          not: null,
-        },
-
-        effectiveFrom: {
-          lt: endDate,
-        },
-
-        AND: [
-          {
-            OR: [
-              {
-                expiresAt: null,
-              },
-              {
-                expiresAt: {
-                  gt: startDate,
-                },
-              },
-            ],
-          },
-          {
-            OR: [
-              {
-                terminatedAt: null,
-              },
-              {
-                terminatedAt: {
-                  gt: startDate,
-                },
-              },
-            ],
-          },
-        ],
-      },
-
-      orderBy: {
-        effectiveFrom: "desc",
-      },
-
+    prisma.organizerAgreement.findUnique({
+      where: { businessId },
       select: {
-        id: true,
-        effectiveFrom: true,
-        expiresAt: true,
-        terminatedAt: true,
-        commissionPercentage: true,
-        commissionGst: true,
-        tdsPercentage: true,
+        status: true,
+        hasAcceptedAgreement: true,
+        acceptedAt: true,
       },
+    }),
+
+    prisma.globalAmount.findFirst({
+      orderBy: { createdAt: "asc" },
+      select: { welvorsCommission: true, gst: true },
     }),
   ]);
 
@@ -275,37 +227,22 @@ const successfulRefundStatuses: Prisma.EventBookingWhereInput =
   // VALIDATE AGREEMENT PERIOD
   // ==========================================
 
-  const agreement =
-    agreements.length === 1
-      ? agreements[0]
-      : null;
-
   const agreementCoversMonth =
     agreement !== null &&
-    agreement.effectiveFrom !== null &&
-    agreement.effectiveFrom <= startDate &&
-    (
-      !agreement.expiresAt ||
-      agreement.expiresAt >= endDate
-    ) &&
-    (
-      !agreement.terminatedAt ||
-      agreement.terminatedAt >= endDate
-    );
+    agreement.status === "APPROVED" &&
+    agreement.hasAcceptedAgreement &&
+    agreement.acceptedAt !== null &&
+    agreement.acceptedAt <= startDate;
 
   // ==========================================
   // COMMISSION CALCULATION
   // ==========================================
 
   const commissionPercentage =
-    agreementCoversMonth && agreement
-      ? agreement.commissionPercentage
-      : null;
+    agreementCoversMonth ? globalAmount?.welvorsCommission ?? null : null;
 
   const commissionGstPercentage =
-    agreementCoversMonth && agreement
-      ? agreement.commissionGst
-      : null;
+    agreementCoversMonth ? globalAmount?.gst ?? null : null;
 
   const commissionAmount =
     commissionPercentage !== null

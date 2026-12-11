@@ -23,19 +23,6 @@ export async function getOrganizerProfileSummary(
       status: true,
       partner: { select: { fullName: true } },
       verifyId: { select: { city: true, aadhaarStatus: true } },
-      agreements: {
-        where: {
-          status: "SIGNED",
-          terminatedAt: null,
-          AND: [
-            { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: now } }] },
-            { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
-          ],
-        },
-        orderBy: [{ signedAt: "desc" }, { id: "desc" }],
-        take: 1,
-        select: { commissionPercentage: true },
-      },
     },
   });
   if (!business) return null;
@@ -78,7 +65,7 @@ export async function getOrganizerProfileSummary(
         event: { select: { title: true, venue: { select: { venueName: true } } } },
       },
     }),
-    business.agreements.length ? null : prisma.globalAmount.findFirst({
+    prisma.globalAmount.findFirst({
       orderBy: { createdAt: "asc" },
       select: { welvorsCommission: true },
     }),
@@ -119,7 +106,7 @@ export async function getOrganizerProfileSummary(
   const hour = localNow.getUTCHours();
   const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
   const average = reviews._avg.rating;
-  const commission = business.agreements[0]?.commissionPercentage ?? globalAmount?.welvorsCommission;
+  const commission = globalAmount?.welvorsCommission;
 
   return {
     greeting: { text: firstName ? `${greeting}, ${firstName}` : greeting, firstName, timezone },
