@@ -303,6 +303,7 @@ import organizerReviewRoutes from "../features/event-partner/organizer-managemen
 import adminBusinessRegistrationRoutes from "../features/admin/business-registration/adminBusinessRegistration.routes"
 import organizerAgreementRoutes from "../features/admin/organizer-agreement/organizerAgreement.routes"
 import agreementRoutes from "../features/event-partner/agreement/agreement.routes"
+import commitmentRoutes from "../features/admin/commitment/commitment.routes"
 
 
 
@@ -321,7 +322,7 @@ router.use("/event-partner/host-management", hostEventRoutes, profileSummaryRout
 router.use("/event-partner",eventCategoryRoutes,eventsRoutes,partnerEventReviewRoutes,agreementRoutes)
 router.use("/event-partner",calculateRevenueRoutes)
 
-router.use("/admin/",adminEventRoutes,adminEventReactivationRoutes,adminEventReportRoutes,adminEventAfterRoutes,organizerAdminRoutes,adminBusinessRegistrationRoutes,partnerAgreementRoutes,organizerAgreementRoutes)
+router.use("/admin/",adminEventRoutes,adminEventReactivationRoutes,adminEventReportRoutes,adminEventAfterRoutes,organizerAdminRoutes,adminBusinessRegistrationRoutes,partnerAgreementRoutes,organizerAgreementRoutes,commitmentRoutes)
 router.use("/event-partner/organizer-management/", invoicesRoutes, guestRoutes, payoutRoutes, checkInRoutes, organizerPayoutRoutes, organizerProfileSummaryRoutes, organizerNotificationRoutes)
 router.use("/admin/",adminEventRoutes,adminEventReactivationRoutes,adminEventReportRoutes,adminEventAfterRoutes)
 router.use("/event-partner/organizer-management/", invoicesRoutes, guestRoutes, payoutRoutes, checkInRoutes, organizerPayoutRoutes, organizerProfileSummaryRoutes, organizerNotificationRoutes, organizerAttentionRoutes, organizerReviewRoutes)
