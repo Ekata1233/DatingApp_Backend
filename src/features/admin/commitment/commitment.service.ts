@@ -589,25 +589,29 @@ const getCommitmentDashboardData = async (
       take: 3,
     }),
 
-    // GROUP USER INTENTIONS
+   // GROUP USER INTENTIONS
 
-    prisma.user.groupBy({
-      by: ["intentionId"],
+prisma.user.groupBy({
+  by: ["intentionId"],
 
-      where: {
-        deleted_at: null,
-        account_status: "ACTIVE",
-        onboarding_completed: true,
+  orderBy: {
+    intentionId: "asc",
+  },
 
-        intentionId: {
-          not: null,
-        },
-      },
+  where: {
+    deleted_at: null,
+    account_status: "ACTIVE",
+    onboarding_completed: true,
 
-      _count: {
-        _all: true,
-      },
-    }),
+    intentionId: {
+      not: null,
+    },
+  },
+
+  _count: {
+    _all: true,
+  },
+}),
 
     // INTENTION LABELS
 
@@ -655,24 +659,28 @@ const getCommitmentDashboardData = async (
     ]),
   );
 
-  const intentCounts = new Map<string, number>();
+ const intentCounts = new Map<string, number>();
 
-  for (const item of intentionGroups) {
-    if (!item.intentionId) continue;
+for (const item of intentionGroups) {
+  if (!item.intentionId) continue;
 
-    const label = intentionMap.get(
-      item.intentionId,
-    );
+  const label = intentionMap.get(
+    item.intentionId,
+  );
 
-    if (!label) continue;
+  if (!label) continue;
 
-    const count = item._count._all;
+  const count =
+    item._count &&
+    typeof item._count === "object"
+      ? (item._count._all ?? 0)
+      : 0;
 
-    intentCounts.set(
-      label,
-      (intentCounts.get(label) ?? 0) + count,
-    );
-  }
+  intentCounts.set(
+    label,
+    (intentCounts.get(label) ?? 0) + count,
+  );
+}
 
   const totalIntentUsers = Array.from(
     intentCounts.values(),
@@ -793,13 +801,7 @@ export const getAllCommitmentsService =
       now.getTime() -
         RECENTLY_ENDED_DAYS * DAY_MS,
     );
-const EXCLUSIVE_TAGS = [
-  "IN_RELATIONSHIP",
-  "ENGAGED",
-  "DATE_TO_MARRY",
-] as const;
 
-const WEEK_MS = 7 * DAY_MS;
     // ==============================================
     // BASE FILTER
     // ==============================================
