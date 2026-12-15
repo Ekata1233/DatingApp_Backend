@@ -743,9 +743,6 @@ startingPrice: getEventStartingPrice(
     };
   });
 
-  // ==========================================
-  // 6. RETURN RESPONSE WITH PAGINATION
-  // ==========================================
 
 // ==========================================
 // 6. RETURN RESPONSE WITH PAGINATION
@@ -799,9 +796,6 @@ return {
   },
 };
 };
- // ======================================================
-// GET PUBLISHED USER EVENT DETAILS BY ID
-// ======================================================
 
 // ======================================================
 // GET PUBLISHED USER EVENT DETAILS BY ID
@@ -810,6 +804,7 @@ return {
 export const getUserEventByIdService = async (
   eventId: string,
   userId: string | null,
+   reactivationId: string | null = null,
 ) => {
   const now = new Date();
 
@@ -845,36 +840,16 @@ export const getUserEventByIdService = async (
   // STEP 3 - AVAILABLE EVENT DATE FILTER
   // ====================================================
 
-  const availableDateWhere: Prisma.EventDateWhereInput = {
-    status: "SCHEDULED",
-
-    startDateTime: {
-      gt: now,
-    },
-
-    OR: [
-      {
-        reactivationId: null,
-      },
-      {
-        reactivation: {
-          is: {
-            status: "PUBLISHED",
-          },
-        },
-      },
-    ],
-  };
+const availableDateWhere: Prisma.EventDateWhereInput = {
+  reactivationId: reactivationId,
+};
 
   // ====================================================
   // STEP 4 - FETCH COMPLETE EVENT DETAILS
   // ====================================================
-
- const event = await prisma.event.findFirst({
+const event = await prisma.event.findFirst({
   where: {
     id: eventId,
-
-    
 
     isDeleted: false,
 
@@ -884,6 +859,7 @@ export const getUserEventByIdService = async (
       in: allowedVisibilities,
     },
   },
+
 
     select: {
       // ================================================
@@ -1445,7 +1421,18 @@ if (debugEvent) {
   // STEP 6 - GET NEAREST UPCOMING EVENT DATE
   // ====================================================
 
-  const eventDate = event.dates[0] ?? null;
+ const eventDate =
+  event.dates.find(
+    (date) =>
+      date.status === "SCHEDULED" &&
+      date.startDateTime > now,
+  ) ??
+  [...event.dates].sort(
+    (a, b) =>
+      b.startDateTime.getTime() -
+      a.startDateTime.getTime(),
+  )[0] ??
+  null;
 
   // ====================================================
   // STEP 7 - FETCH NEW EVENT DETAILS
@@ -1653,7 +1640,15 @@ console.log("[WHO'S JOINING]", {
     // ================================================
 
     ...eventDetails,
+ // EVENT SOURCE
 
+  eventSource: reactivationId
+    ? "REACTIVATED"
+    : "ORIGINAL",
+
+  isReactivated: !!reactivationId,
+
+  reactivationId: reactivationId,
     totalLikes: _count.likes,
     isLiked: (likes?.length ?? 0) > 0,
     isTicketBooked: (bookings?.length ?? 0) > 0,
@@ -1808,7 +1803,155 @@ console.log("[WHO'S JOINING]", {
   return result;
 };
 
+// ======================================================
+// GET USER REACTIVATED EVENT DETAILS
+// ======================================================
+// ======================================================
+// GET REACTIVATED EVENT DETAILS - ALL STATUSES
+// ======================================================
 
+export const getUserReactivationByIdService = async (
+  reactivationId: string,
+  userId: string | null,
+) => {
+  // ====================================================
+  // STEP 1 - FETCH REACTIVATION REQUEST
+  // ====================================================
+
+  const reactivation =
+    await prisma.eventReactivation.findFirst({
+      where: {
+        id: reactivationId,
+
+        event: {
+          is: {
+            isDeleted: false,
+            deletedAt: null,
+          },
+        },
+      },
+
+      select: {
+        id: true,
+
+        eventId: true,
+
+        status: true,
+
+        previousEventStatus: true,
+
+        submittedAt: true,
+
+        reviewedAt: true,
+
+        approvedAt: true,
+
+        rejectedAt: true,
+
+        rejectionReason: true,
+
+        publishedAt: true,
+
+        pausedAt: true,
+
+        pauseReason: true,
+
+        expiredAt: true,
+
+        completedAt: true,
+
+        cancelledAt: true,
+
+        cancellationReason: true,
+
+        createdAt: true,
+
+        updatedAt: true,
+
+        // PROPOSED REACTIVATION DATES
+
+        dates: {
+          orderBy: {
+            startDateTime: "asc",
+          },
+
+          select: {
+            id: true,
+
+            reactivationId: true,
+
+            startDateTime: true,
+
+            endDateTime: true,
+
+            gateOpensAt: true,
+
+            timezone: true,
+
+            isPrimary: true,
+
+            isMoreDate: true,
+          },
+        },
+      },
+    });
+
+  // ====================================================
+  // STEP 2 - VALIDATE REACTIVATION
+  // ====================================================
+
+  if (!reactivation) {
+    throw new UserEventServiceError(
+      "Reactivated event not found",
+      404,
+    );
+  }
+
+  // ====================================================
+  // STEP 3 - FETCH COMPLETE ORIGINAL EVENT DETAILS
+  // ====================================================
+
+  const eventDetails =
+    await getUserEventByIdService(
+      reactivation.eventId,
+      userId,
+      reactivation.id,
+    );
+
+  const {
+    dates: proposedDates,
+    ...reactivationDetails
+  } = reactivation;
+
+  // ====================================================
+  // STEP 4 - PREPARE FINAL RESPONSE
+  // ====================================================
+
+  return {
+    ...eventDetails,
+
+    eventSource: "REACTIVATED",
+
+    isReactivated: true,
+
+    reactivationId: reactivation.id,
+
+    reactivationStatus: reactivation.status,
+
+    reactivation: reactivationDetails,
+
+    // PROPOSED DATES - BEFORE PUBLICATION
+
+    proposedDates,
+
+    // ACTUAL EVENT DATES - AFTER PUBLICATION
+
+    publishedDates: eventDetails.dates,
+
+    hasPublishedDates:
+      eventDetails.dates.length > 0,
+  };
+};
 // ======================================================
 // CALCULATE EVENT CHECKOUT WITH EXISTING TRANSACTION
 // ======================================================

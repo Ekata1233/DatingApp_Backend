@@ -7,12 +7,14 @@ import {
   checkoutEventIdSchema,
   getUserEventIdSchema,
   getUserEventsQuerySchema,
+  getUserReactivationIdSchema,
 } from "./userEvent.validation";
 
 import {
   calculateEventCheckout,
   getAllUserEventsService,
   getUserEventByIdService,
+  getUserReactivationByIdService,
 } from "./userEvent.service";
 
 import {
@@ -251,7 +253,90 @@ export const getUserEventByIdController = async (
   }
 };
 
+// ======================================================
+// GET USER REACTIVATED EVENT DETAILS
+// ======================================================
 
+export const getUserReactivationByIdController = async (
+  req: Request,
+  res: Response,
+) => {
+  try {
+    const user = (
+      req as Request & {
+        user?: {
+          userId?: string;
+          id?: string;
+        };
+      }
+    ).user;
+
+    const authenticatedUserId =
+      user?.userId ?? user?.id ?? null;
+
+    // VALIDATE REACTIVATION ID
+
+    const reactivationId =
+      getUserReactivationIdSchema.parse(
+        req.params.reactivationId,
+      );
+
+    // FETCH COMPLETE DETAILS
+
+    const data =
+      await getUserReactivationByIdService(
+        reactivationId,
+        authenticatedUserId,
+      );
+
+    res.setHeader(
+      "Cache-Control",
+      "private, no-store",
+    );
+
+    return res.status(200).json({
+      success: true,
+
+      message:
+        "Reactivated event details fetched successfully",
+
+      data,
+    });
+  } catch (error) {
+    console.error(
+      "[USER REACTIVATION DETAILS] Error:",
+      error,
+    );
+
+    if (error instanceof ZodError) {
+      return res.status(400).json({
+        success: false,
+
+        message: "Invalid request parameters",
+
+        errors: error.issues.map((issue) => ({
+          field: issue.path.join("."),
+          message: issue.message,
+        })),
+      });
+    }
+
+    if (error instanceof UserEventServiceError) {
+      return res.status(error.statusCode).json({
+        success: false,
+
+        message: error.message,
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+
+      message:
+        "Failed to fetch reactivated event details",
+    });
+  }
+};
 // ======================================================
 // CALCULATE EVENT CHECKOUT CONTROLLER
 // ======================================================

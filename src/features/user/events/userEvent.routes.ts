@@ -4,6 +4,7 @@ import {
   calculateEventCheckoutController,
   getAllUserEventsController,
   getUserEventByIdController,
+  getUserReactivationByIdController,
 } from "./userEvent.controller";
 import authMiddleware from "../../../middleware/auth.middleware";
 import { optionalAuthMiddleware } from "../../../middleware/optional.middleware";
@@ -30,7 +31,11 @@ router.get(
   optionalAuthMiddleware,
   getUserEventByIdController,
 );
-
+router.get(
+  "/reactivations/:reactivationId/get",
+  optionalAuthMiddleware,
+  getUserReactivationByIdController,
+);
 router.post(
   "/events/:eventId/checkout/calculate",
   authMiddleware,
