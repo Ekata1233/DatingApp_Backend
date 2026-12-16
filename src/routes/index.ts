@@ -297,11 +297,15 @@ import adminEventAfterRoutes from "../features/admin/events/event-after/adminEve
 import organizerAdminRoutes from "../features/admin/organizer/organizer.routes"
 
 import businessRegistrationRoutes from "../features/event-partner/business-registration/businessRegistration.routes"
-
+import partnerAgreementRoutes from "../features/admin/partnerAgreement/partnerAgreement.routes"
 
 import organizerAttentionRoutes from "../features/event-partner/organizer-management/organizer-attention/organizerAttention.routes"
 import organizerReviewRoutes from "../features/event-partner/organizer-management/review/organizer-review.routes"
 import adminBusinessRegistrationRoutes from "../features/admin/business-registration/adminBusinessRegistration.routes"
+import organizerAgreementRoutes from "../features/admin/organizer-agreement/organizerAgreement.routes"
+import agreementRoutes from "../features/event-partner/agreement/agreement.routes"
+import commitmentRoutes from "../features/admin/commitment/commitment.routes"
+
 
 
 router.use("/event-partner/chat", eventChatRoutes)
@@ -316,10 +320,10 @@ router.use("/event/hosts/onboarding", scopedHostOnboardingRoutes);
 router.use("/event-partner", orgnizerPanVerificationRoutes , orgnizerGSTVerificationRoutes)
 
 router.use("/event-partner/host-management", hostEventRoutes, profileSummaryRoutes, hostProfileRoutes)
-router.use("/event-partner",eventCategoryRoutes,eventsRoutes,partnerEventReviewRoutes)
+router.use("/event-partner",eventCategoryRoutes,eventsRoutes,partnerEventReviewRoutes,agreementRoutes)
 router.use("/event-partner",calculateRevenueRoutes)
 
-router.use("/admin/",adminEventRoutes,adminEventReactivationRoutes,adminEventReportRoutes,adminEventAfterRoutes,organizerAdminRoutes,adminBusinessRegistrationRoutes)
+router.use("/admin/",adminEventRoutes,adminEventReactivationRoutes,adminEventReportRoutes,adminEventAfterRoutes,organizerAdminRoutes,adminBusinessRegistrationRoutes,partnerAgreementRoutes,organizerAgreementRoutes,commitmentRoutes)
 router.use("/event-partner/organizer-management/", invoicesRoutes, guestRoutes, payoutRoutes, checkInRoutes, organizerPayoutRoutes, organizerProfileSummaryRoutes, organizerNotificationRoutes)
 router.use("/admin/",adminEventRoutes,adminEventReactivationRoutes,adminEventReportRoutes,adminEventAfterRoutes)
 router.use("/event-partner/organizer-management/", invoicesRoutes, guestRoutes, payoutRoutes, checkInRoutes, organizerPayoutRoutes, organizerProfileSummaryRoutes, organizerNotificationRoutes, organizerAttentionRoutes, organizerReviewRoutes)

@@ -40,14 +40,29 @@ app.use(
 );
 app.use(express.urlencoded({ extended: true }));
 
-app.use(
-  fileUpload({
-    useTempFiles: false,
-    limits: {
-      fileSize: 30 * 1024 * 1024,
-    },
-  })
-);
+// ==========================================
+// GLOBAL FILE UPLOAD CONFIGURATION
+// ==========================================
+
+const globalFileUpload = fileUpload({
+  useTempFiles: false,
+
+  limits: {
+    fileSize: 30 * 1024 * 1024,
+  },
+});
+
+app.use((req, res, next) => {
+  // Agreement submit uses its own Multer middleware
+  if (
+    req.method === "POST" &&
+    req.path === "/api/event-partner/agreement/submit"
+  ) {
+    return next();
+  }
+
+  return globalFileUpload(req, res, next);
+});
 
 app.get("/api-docs", (req, res) => {
   res.send(`

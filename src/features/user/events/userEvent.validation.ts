@@ -47,7 +47,11 @@ export const getUserEventsQuerySchema = z.object({
 export type UserEventListType = z.infer<
   typeof getUserEventsQuerySchema
 >["type"];
-
+export const getUserReactivationIdSchema = z
+  .string()
+  .uuid({
+    message: "Invalid reactivation ID",
+  });
 // ======================================================
 // EVENT CHECKOUT VALIDATION
 // ======================================================

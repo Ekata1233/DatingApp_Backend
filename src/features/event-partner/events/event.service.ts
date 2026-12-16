@@ -1479,16 +1479,50 @@ export const completeEventService = async (
 };
 
 // ======================================================
-// AUTO EXPIRE EVENT SERVICE
+// VALID BOOKED SEATS FOR AUTOMATIC EVENT COMPLETION
+// ======================================================
+
+const lifecycleBookedTicketWhere = {
+  status: {
+    in: [
+      "CONFIRMED",
+      "CHECKED_IN",
+      "CHECKED_OUT",
+      "ATTENDED",
+      "NO_SHOW",
+    ],
+  },
+
+  booking: {
+    paymentStatus: "PAID",
+
+    status: {
+      in: [
+        "CONFIRMED",
+        "PARTIALLY_CANCELLED",
+        "ATTENDED",
+        "COMPLETED",
+      ],
+    },
+
+    refundStatus: {
+      not: "REFUNDED",
+    },
+  },
+} satisfies Prisma.EventBookingTicketWhereInput;
+
+// ======================================================
+// AUTO COMPLETE / EXPIRE EVENT SERVICE
 // ======================================================
 
 export const expireEventsService = async () => {
   const now = new Date();
 
-  // Find occurrences whose end date and time
-  // has reached or passed the current time.
+  // ==================================================
+  // STEP 1 - FIND ENDED EVENT OCCURRENCES
+  // ==================================================
 
-  const expiredDates = await prisma.eventDate.findMany({
+  const endedDates = await prisma.eventDate.findMany({
     where: {
       status: "SCHEDULED",
 
@@ -1501,152 +1535,464 @@ export const expireEventsService = async () => {
           isDeleted: false,
 
           deletedAt: null,
+
           status: {
             in: ["PUBLISHED", "PAUSED"],
           },
         },
       },
     },
+
     select: {
       id: true,
       eventId: true,
     },
+
     orderBy: {
       endDateTime: "asc",
     },
+
     take: 200,
   });
 
-  if (expiredDates.length === 0) {
+  // ==================================================
+  // STEP 2 - NO ENDED EVENTS
+  // ==================================================
+
+  if (endedDates.length === 0) {
     return {
+      completedDateCount: 0,
+      completedEventCount: 0,
       expiredDateCount: 0,
       expiredEventCount: 0,
       failedEventCount: 0,
     };
   }
 
-  // Unique parent event IDs
+  // ==================================================
+  // STEP 3 - UNIQUE PARENT EVENT IDS
+  // ==================================================
 
-  const eventIds = [...new Set(expiredDates.map((date) => date.eventId))];
+  const eventIds = [
+    ...new Set(
+      endedDates.map((date) => date.eventId),
+    ),
+  ];
+
+  let completedDateCount = 0;
+  let completedEventCount = 0;
 
   let expiredDateCount = 0;
   let expiredEventCount = 0;
+
   let failedEventCount = 0;
+
+  // ==================================================
+  // STEP 4 - PROCESS EACH EVENT
+  // ==================================================
 
   for (const eventId of eventIds) {
     try {
       const result = await prisma.$transaction(
         async (tx) => {
+          const counts = {
+            completedDates: 0,
+            completedEvents: 0,
+            expiredDates: 0,
+            expiredEvents: 0,
+          };
+
+          // ==========================================
+          // STEP 4.1 - VALIDATE PARENT EVENT
+          // ==========================================
+
           const event = await tx.event.findFirst({
             where: {
               id: eventId,
+
               isDeleted: false,
 
               deletedAt: null,
+
               status: {
                 in: ["PUBLISHED", "PAUSED"],
               },
             },
+
             select: {
               id: true,
+              status: true,
             },
           });
 
           if (!event) {
-            return {
-              expiredDates: 0,
-              expiredEvents: 0,
-            };
+            return counts;
           }
 
-          // Expire all overdue scheduled dates
-          // belonging to this event
+          // ==========================================
+          // STEP 4.2 - FIND ACTIVE REACTIVATION
+          // ==========================================
 
-          const updatedDates = await tx.eventDate.updateMany({
-            where: {
-              eventId: eventId,
-              status: "SCHEDULED",
-              endDateTime: {
-                lte: now,
-              },
-            },
-            data: {
-              status: "EXPIRED",
-              expiredAt: now,
-            },
-          });
-
-          if (updatedDates.count === 0) {
-            return {
-              expiredDates: 0,
-              expiredEvents: 0,
-            };
-          }
-
-          // Check whether another occurrence remains
-
-          const remainingDates = await tx.eventDate.count({
-            where: {
-              eventId: eventId,
-              status: "SCHEDULED",
-            },
-          });
-
-          let updatedEventCount = 0;
-
-          // Expire parent event only when
-          // all scheduled occurrences have ended
-
-          if (remainingDates === 0) {
-            const updatedEvent = await tx.event.updateMany({
+          const activeReactivation =
+            await tx.eventReactivation.findFirst({
               where: {
-                id: eventId,
-                isDeleted: false,
+                eventId,
 
-                deletedAt: null,
                 status: {
                   in: ["PUBLISHED", "PAUSED"],
                 },
               },
-              data: {
-                status: "EXPIRED",
-                expiredAt: now,
+
+              orderBy: [
+                {
+                  publishedAt: "desc",
+                },
+                {
+                  id: "desc",
+                },
+              ],
+
+              select: {
+                id: true,
               },
             });
 
-            updatedEventCount = updatedEvent.count;
-            if (updatedEventCount > 0) {
-              await syncPublishedReactivationLifecycle(
-                tx,
+          // ==========================================
+          // STEP 4.3 - FIND ALL OVERDUE DATES
+          // ==========================================
+
+          const overdueDates =
+            await tx.eventDate.findMany({
+              where: {
                 eventId,
-                "EXPIRED",
-                now,
-              );
+
+                status: "SCHEDULED",
+
+                endDateTime: {
+                  lte: now,
+                },
+              },
+
+              select: {
+                id: true,
+                reactivationId: true,
+              },
+
+              orderBy: {
+                endDateTime: "asc",
+              },
+            });
+
+          if (overdueDates.length === 0) {
+            return counts;
+          }
+
+          // ==========================================
+          // STEP 4.4 - FIND DATES WITH BOOKED SEATS
+          // ==========================================
+
+          const bookedDates =
+            await tx.eventBooking.findMany({
+              where: {
+                eventId,
+
+                eventDateId: {
+                  in: overdueDates.map(
+                    (date) => date.id,
+                  ),
+                },
+
+                paymentStatus: "PAID",
+
+                status: {
+                  in: [
+                    "CONFIRMED",
+                    "PARTIALLY_CANCELLED",
+                    "ATTENDED",
+                    "COMPLETED",
+                  ],
+                },
+
+                refundStatus: {
+                  not: "REFUNDED",
+                },
+
+                tickets: {
+                  some: lifecycleBookedTicketWhere,
+                },
+              },
+
+              distinct: ["eventDateId"],
+
+              select: {
+                eventDateId: true,
+              },
+            });
+
+          const bookedDateIds = new Set(
+            bookedDates.map(
+              (booking) => booking.eventDateId,
+            ),
+          );
+
+          // ==========================================
+          // STEP 4.5 - CLASSIFY EVENT DATES
+          // ==========================================
+
+          const completedDateIds: string[] = [];
+
+          const expiredDateIds: string[] = [];
+
+          for (const date of overdueDates) {
+            if (bookedDateIds.has(date.id)) {
+              completedDateIds.push(date.id);
+            } else {
+              expiredDateIds.push(date.id);
             }
           }
 
-          return {
-            expiredDates: updatedDates.count,
-            expiredEvents: updatedEventCount,
-          };
+          // ==========================================
+          // STEP 4.6 - COMPLETE BOOKED EVENT DATES
+          // ==========================================
+
+          if (completedDateIds.length > 0) {
+            const completedDates =
+              await tx.eventDate.updateMany({
+                where: {
+                  eventId,
+
+                  id: {
+                    in: completedDateIds,
+                  },
+
+                  status: "SCHEDULED",
+
+                  endDateTime: {
+                    lte: now,
+                  },
+                },
+
+                data: {
+                  status: "COMPLETED",
+
+                  completedAt: now,
+
+                  expiredAt: null,
+
+                  isBookingEnabled: false,
+                },
+              });
+
+            counts.completedDates =
+              completedDates.count;
+          }
+
+          // ==========================================
+          // STEP 4.7 - EXPIRE EMPTY EVENT DATES
+          // ==========================================
+
+          if (expiredDateIds.length > 0) {
+            const expiredDates =
+              await tx.eventDate.updateMany({
+                where: {
+                  eventId,
+
+                  id: {
+                    in: expiredDateIds,
+                  },
+
+                  status: "SCHEDULED",
+
+                  endDateTime: {
+                    lte: now,
+                  },
+                },
+
+                data: {
+                  status: "EXPIRED",
+
+                  expiredAt: now,
+
+                  completedAt: null,
+
+                  isBookingEnabled: false,
+                },
+              });
+
+            counts.expiredDates =
+              expiredDates.count;
+          }
+
+          // ==========================================
+          // STEP 4.8 - CHECK UPDATED DATES
+          // ==========================================
+
+          const totalUpdatedDates =
+            counts.completedDates +
+            counts.expiredDates;
+
+          if (totalUpdatedDates === 0) {
+            return counts;
+          }
+
+          // ==========================================
+          // STEP 4.9 - CHECK REMAINING OCCURRENCES
+          // ==========================================
+
+          const remainingDates =
+            await tx.eventDate.count({
+              where: {
+                eventId,
+
+                status: "SCHEDULED",
+              },
+            });
+
+          // Keep parent event active if another
+          // scheduled occurrence still exists.
+
+          if (remainingDates > 0) {
+            return counts;
+          }
+
+          // ==========================================
+          // STEP 4.10 - CHECK CURRENT EVENT LIFECYCLE
+          // ==========================================
+
+          const completedLifecycleDate =
+            await tx.eventDate.findFirst({
+              where: {
+                eventId,
+
+                reactivationId:
+                  activeReactivation?.id ?? null,
+
+                status: "COMPLETED",
+              },
+
+              select: {
+                id: true,
+              },
+            });
+
+          // At least one completed occurrence:
+          // parent event is COMPLETED.
+          //
+          // No completed occurrence:
+          // parent event is EXPIRED.
+
+          const finalStatus = completedLifecycleDate
+            ? "COMPLETED"
+            : "EXPIRED";
+
+          // ==========================================
+          // STEP 4.11 - UPDATE PARENT EVENT
+          // ==========================================
+
+          const updatedEvent =
+            await tx.event.updateMany({
+              where: {
+                id: eventId,
+
+                isDeleted: false,
+
+                deletedAt: null,
+
+                status: event.status,
+              },
+
+              data: {
+                status: finalStatus,
+
+                completedAt:
+                  finalStatus === "COMPLETED"
+                    ? now
+                    : null,
+
+                expiredAt:
+                  finalStatus === "EXPIRED"
+                    ? now
+                    : null,
+              },
+            });
+
+          if (updatedEvent.count !== 1) {
+            throw new EventServiceError(
+              "Event status changed. Please retry.",
+              409,
+            );
+          }
+
+          // ==========================================
+          // STEP 4.12 - SYNC REACTIVATION STATUS
+          // ==========================================
+
+          await syncPublishedReactivationLifecycle(
+            tx,
+            eventId,
+            finalStatus,
+            now,
+          );
+
+          // ==========================================
+          // STEP 4.13 - UPDATE RESULT COUNTS
+          // ==========================================
+
+          if (finalStatus === "COMPLETED") {
+            counts.completedEvents =
+              updatedEvent.count;
+          } else {
+            counts.expiredEvents =
+              updatedEvent.count;
+          }
+
+          return counts;
         },
+
         {
-          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+          isolationLevel:
+            Prisma.TransactionIsolationLevel
+              .Serializable,
+
           maxWait: 5000,
+
           timeout: 15000,
         },
       );
 
-      expiredDateCount += result.expiredDates;
-      expiredEventCount += result.expiredEvents;
+      // ==============================================
+      // STEP 5 - UPDATE TOTAL COUNTS
+      // ==============================================
+
+      completedDateCount +=
+        result.completedDates;
+
+      completedEventCount +=
+        result.completedEvents;
+
+      expiredDateCount +=
+        result.expiredDates;
+
+      expiredEventCount +=
+        result.expiredEvents;
+
     } catch (error) {
       failedEventCount++;
 
-      console.error(`[EVENT EXPIRY] Failed for event ${eventId}:`, error);
+      console.error(
+        `[EVENT LIFECYCLE] Failed for event ${eventId}:`,
+        error,
+      );
     }
   }
 
+  // ==================================================
+  // STEP 6 - RETURN FINAL RESULT
+  // ==================================================
+
   return {
+    completedDateCount,
+    completedEventCount,
     expiredDateCount,
     expiredEventCount,
     failedEventCount,
