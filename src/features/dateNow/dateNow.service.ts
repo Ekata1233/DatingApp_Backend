@@ -634,29 +634,23 @@ export const discoverDatePlan = async (
       // PACKAGE-BASED DATE PLAN VISIBILITY
       // ============================================
 
-      ...(myPackageType !== "FREE"
-        ? {
-            user: {
-              userPackages: {
-                some: {
-                  status: PackageStatus.ACTIVE,
-                  startDate: {
-                    lte: now,
-                  },
-                  OR: [{ endDate: null }, { endDate: { gt: now } }],
-                  package: {
-                    name: {
-                      in:
-                        myPackageType === PackageType.PREMIUM
-                          ? [PackageType.PREMIUM]
-                          : [PackageType.VIP, PackageType.VIP_ELITE],
-                    },
-                  },
-                },
+      user: {
+        userPackages: {
+          some: {
+            status: PackageStatus.ACTIVE,
+            startDate: { lte: now },
+            OR: [{ endDate: null }, { endDate: { gt: now } }],
+            package: {
+              name: {
+                in:
+                  myPackageType === "FREE" || myPackageType === PackageType.PREMIUM
+                    ? [PackageType.PREMIUM]
+                    : [PackageType.VIP, PackageType.VIP_ELITE],
               },
             },
-          }
-        : {}),
+          },
+        },
+      },
 
       DateConfirmed: {
         none: {},
