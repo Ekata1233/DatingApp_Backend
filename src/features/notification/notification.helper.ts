@@ -6,7 +6,7 @@ export const canSendPushNotification = async ({
   receiverId,
   type,
 }: {
-  senderId: string;
+  senderId: string | null;
   receiverId: string;
   type: NotificationType;
 }) => {
@@ -63,6 +63,7 @@ export const canSendPushNotification = async ({
 
       case NotificationType.EVENT_INVITE:
       case NotificationType.EVENT_RESPONSE:
+      case NotificationType.EVENT_PUBLISHED:
         if (!setting.eventsEnabled) {
           return false;
         }
@@ -73,6 +74,8 @@ export const canSendPushNotification = async ({
   // ==========================================
   // 3. PARTICULAR USER MUTE CHECK
   // ==========================================
+
+  if (senderId === null) return type === NotificationType.EVENT_PUBLISHED;
 
   const mute =
     await prisma.userNotificationMute.findUnique({

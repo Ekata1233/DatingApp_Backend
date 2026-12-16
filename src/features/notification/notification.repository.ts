@@ -137,6 +137,7 @@ export const getUnreadNotificationCategoryCountsRepository = async (
     getUnreadNotificationCountRepository(userId, [
       NotificationType.EVENT_INVITE,
       NotificationType.EVENT_RESPONSE,
+      NotificationType.EVENT_PUBLISHED,
     ]),
   ]);
 

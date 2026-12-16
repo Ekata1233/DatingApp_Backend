@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { notifyEventPublished } from "./event.published.notification";
 
 import {
   SaveEventInput,
@@ -1077,7 +1078,7 @@ export const publishEventService = async (
   businessId: string,
   eventId: string,
 ) => {
-  return prisma.$transaction(
+  const { visibility, ...publishedEvent } = await prisma.$transaction(
     async (tx) => {
       // STEP 1 - Find event and verify organizer ownership
       const existingEvent = await tx.event.findFirst({
@@ -1185,6 +1186,7 @@ export const publishEventService = async (
 
         select: {
           id: true,
+          visibility: true,
           title: true,
           eventDurationType: true,
           tripType: true,
@@ -1208,6 +1210,11 @@ export const publishEventService = async (
       timeout: 30000,
     },
   );
+
+  notifyEventPublished(publishedEvent.id, publishedEvent.title, visibility, businessId).catch((error) => {
+    console.error("Failed to send event publication notifications", eventId, error);
+  });
+  return publishedEvent;
 };
 
 // ======================================================
