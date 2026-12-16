@@ -1,5 +1,4 @@
 import { Request, Response } from "express";
-import { timingSafeEqual } from "node:crypto";
 
 import { ZodError } from "zod";
 
@@ -19,18 +18,6 @@ import {
 import { Prisma } from "@prisma/client";
 
 export async function setAdminEventTrendingController(req: Request, res: Response) {
-  const secret = process.env.ADMIN_EVENT_TRENDING_TOKEN;
-  if (!secret?.trim()) {
-    return res.status(503).json({ success: false, message: "Admin trending access is unavailable" });
-  }
-
-  const bearer = /^Bearer (\S+)$/i.exec(req.headers.authorization ?? "")?.[1];
-  const supplied = Buffer.from(bearer ?? "");
-  const expected = Buffer.from(secret);
-  if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
-    return res.status(401).json({ success: false, message: "Admin authentication required" });
-  }
-
   const eventId = adminEventIdSchema.safeParse(req.params.eventId);
   const body = setAdminEventTrendingSchema.safeParse(req.body);
   if (!eventId.success || !body.success) {
