@@ -175,6 +175,7 @@ const requireOrganizer = (
 // ==========================================
 
 router.use(
+  "/agreement",
   partnerAuthMiddleware,
   requireOrganizer,
 );
