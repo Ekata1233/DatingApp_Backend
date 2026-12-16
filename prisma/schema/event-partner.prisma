@@ -1073,3 +1073,4 @@ enum BusinessDocumentVerificationStatus {
   VERIFIED
   REJECTED
 }
+

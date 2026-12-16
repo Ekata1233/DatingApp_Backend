@@ -106,6 +106,7 @@ import packageProgram from "../features/admin/package/package-programs/packagePr
 import usersRoutes from "../features/admin/onboarding/users/users.route"
 import activityRoutes from "../features/user/activity/activity.routes"
 import eventCancellationRoutes from "../features/event-partner/events/eventCancellation/eventCancellation.routes"
+import supportContactRoutes from "../features/event-partner/support-contact/partnerSupportContact.routes"
 
 
 const router = Router();
@@ -124,7 +125,7 @@ router.use("/dreamsFuture", dreamsFutureRoutes);
 router.use("/question", questionRoutes);
 router.use("/package", packageRoutes)
 router.use("/intention", intentionRoutes)
-router.use("/admin", professionRoutes, employmentTypeRoutes, ExperienceRoutes, ambitionRoutes, salaryRangeRoutes, promptRoutes, familyProfileRoutes, languageRoutes, waitlistRoutes, referEarnRoute, giftsRoutes, complimentRoutes,  employeeRoutes, employeesRoutes, purchaseRoutes, boostRoutes, reportRoutes, supportRoutes, globalAmountsRoutes,employementAdminVerificationRoutes,educationAdminVefication, manualAadhaarAdminRoutes,incomeVerificationAdminRoutes,conversationPromtRoutes,packageProgram,usersRoutes);
+router.use("/admin", professionRoutes, employmentTypeRoutes, ExperienceRoutes, ambitionRoutes, salaryRangeRoutes, promptRoutes, familyProfileRoutes, languageRoutes, waitlistRoutes, referEarnRoute, giftsRoutes, complimentRoutes,  employeeRoutes, employeesRoutes, purchaseRoutes, boostRoutes, reportRoutes, supportRoutes, globalAmountsRoutes,employementAdminVerificationRoutes,educationAdminVefication, manualAadhaarAdminRoutes,incomeVerificationAdminRoutes,conversationPromtRoutes,packageProgram,usersRoutes, supportContactRoutes);
 
 
 
