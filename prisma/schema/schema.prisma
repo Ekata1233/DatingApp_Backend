@@ -839,27 +839,30 @@ model UserBlock {
 }
 
 model UserReport {
-  id           String       @id @default(uuid()) @db.Uuid
-  createdAt    DateTime     @default(now())
-  actionTaken  ReportAction @default(NONE)
+  id           String           @id @default(uuid()) @db.Uuid
+  reporterId   String           @db.Uuid
+  reportedId   String           @db.Uuid
+  reason       UserReportReason
+  description  String?          @db.VarChar(300)
+  alsoBlock    Boolean          @default(false)
+  status       ReportStatus     @default(PENDING)
   adminNote    String?
-  description  String?      @db.VarChar(300)
-  reason       String       @db.VarChar(100)
   reviewedAt   DateTime?
-  reviewedBy   String?      @db.Uuid
-  status       ReportStatus @default(PENDING)
-  updatedAt    DateTime     @updatedAt
-  reporterId   String       @db.Uuid
-  reportedId   String       @db.Uuid
-  reportedUser User         @relation("ReportsReceived", fields: [reportedId], references: [id], onDelete: Cascade)
-  reporter     User         @relation("ReportsCreated", fields: [reporterId], references: [id], onDelete: Cascade)
+  reviewedBy   String?          @db.Uuid
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  reportedUser User             @relation("ReportsReceived", fields: [reportedId], references: [id], onDelete: Cascade)
+  reporter     User             @relation("ReportsCreated", fields: [reporterId], references: [id], onDelete: Cascade)
 
   @@unique([reporterId, reportedId])
+  // Indexes
   @@index([reportedId])
   @@index([reporterId])
   @@index([status])
   @@index([reason])
   @@index([createdAt])
+  @@index([reportedId, status])
+  @@index([reportedId, reason, status])
 }
 
 model UserSwipe {
@@ -2668,6 +2671,16 @@ enum ReportStatus {
   UNDER_REVIEW
   RESOLVED
   DISMISSED
+  VERIFIED
+  REJECTED
+}
+
+enum UserReportReason {
+  FINANCIAL_FRAUD
+  FAKE_IDENTITY
+  EMOTIONAL_FRAUD
+  HARASSMENT
+  SUSPICIOUS
 }
 
 enum ReportAction {
