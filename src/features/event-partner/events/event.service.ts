@@ -263,11 +263,11 @@ const validateCollections = (input: SaveEventInput) => {
       throw new EventServiceError("Only one primary event date is allowed");
     }
 
-    for (const date of input.dates) {
-      if (date.startDateTime <= new Date()) {
-        throw new EventServiceError("Event start date must be in the future");
-      }
-    }
+    // for (const date of input.dates) {
+    //   if (date.startDateTime <= new Date()) {
+    //     throw new EventServiceError("Event start date must be in the future");
+    //   }
+    // }
   }
 
   if (input.experience) {
