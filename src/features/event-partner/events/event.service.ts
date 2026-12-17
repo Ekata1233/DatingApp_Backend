@@ -30,6 +30,7 @@ import {
   payoutBookingWhere,
 } from "./payout/eventPayout.service";
 import { EventPayoutServiceError } from "./payout/eventPayout.types";
+import { buildEventStatusFilter, resolveEffectiveDateStatus, resolveEventDisplayStatus } from "./event.status.helper";
 
 // Identify event format
 const getEventFormat = (
@@ -570,17 +571,12 @@ export const getAllEventsService = async (
         }
       : {}),
 
-    ...(status ? { status } : {}),
+  // COMMON EVENT STATUS FILTER
 
-    ...(eventDateStatus
-      ? {
-          dates: {
-            some: {
-              status: eventDateStatus,
-            },
-          },
-        }
-      : {}),
+...buildEventStatusFilter(
+  status,
+  eventDateStatus,
+),
 
     ...(eventReactiveStatus ? { eventReactiveStatus } : {}),
 
@@ -644,24 +640,20 @@ tripDetails: {
 },
 
         dates: {
-          where: eventDateStatus
-            ? {
-                status: eventDateStatus,
-              }
-            : {},
+  orderBy: [
+    { startDateTime: "asc" },
+    { id: "asc" },
+  ],
 
-          orderBy: [{ startDateTime: "asc" }, { id: "asc" }],
-
-          take: 1,
-
-          select: {
-            id: true,
-            startDateTime: true,
-            endDateTime: true,
-            timezone: true,
-            status: true,
-          },
-        },
+  select: {
+    id: true,
+    startDateTime: true,
+    endDateTime: true,
+    timezone: true,
+    status: true,
+    reactivationId: true,
+  },
+},
       },
     }),
 
@@ -669,7 +661,32 @@ tripDetails: {
       where,
     }),
   ]);
+// ==========================================
+// SELECT EFFECTIVE EVENT DATE
+// ==========================================
 
+const selectedEventDates = new Map(
+  events.map((event) => {
+    const effectiveDateStatus =
+      resolveEffectiveDateStatus(
+        event.dates,
+      );
+
+    const selectedDate =
+      event.dates.find(
+        (date) =>
+          date.status ===
+          effectiveDateStatus,
+      ) ??
+      event.dates[0] ??
+      null;
+
+    return [
+      event.id,
+      selectedDate,
+    ] as const;
+  }),
+);
   // ==========================================
   // 3. FETCH GLOBAL PAYOUT CONFIGURATION
   // ==========================================
@@ -687,9 +704,16 @@ tripDetails: {
   // 4. COLLECT EVENT DATE IDS
   // ==========================================
 
-  const eventDateIds = events.flatMap((event) =>
-    event.dates.map((date) => date.id),
-  );
+  const eventDateIds = events.flatMap(
+  (event) => {
+    const selectedDate =
+      selectedEventDates.get(event.id);
+
+    return selectedDate
+      ? [selectedDate.id]
+      : [];
+  },
+);
 
   // ==========================================
   // 5. FETCH ALL ELIGIBLE BOOKINGS
@@ -737,9 +761,24 @@ tripDetails: {
   // 7. FORMAT API RESPONSE
   // ==========================================
 
-  const items = events.map((event) => {
-    const eventDate = event.dates[0];
-    const timezone = eventDate?.timezone || "Asia/Kolkata";
+ const items = events.map((event) => {
+  const eventDate =
+    selectedEventDates.get(event.id) ??
+    null;
+
+  const effectiveDateStatus =
+    resolveEffectiveDateStatus(
+      event.dates,
+    );
+
+  const displayStatus =
+    resolveEventDisplayStatus(
+      event.status,
+      event.dates,
+    );
+
+  const timezone =
+    eventDate?.timezone || "Asia/Kolkata";
     const startDateTime = eventDate?.startDateTime ?? null;
     const endDateTime = eventDate?.endDateTime ?? null;
 
@@ -775,8 +814,23 @@ tripDetails: {
       // ======================================
       // EVENT STATUS
       // ======================================
-      status: event.status,
-      eventDateStatus: eventDate?.status ?? null,
+     // ORIGINAL DATABASE STATUS
+
+status: event.status,
+
+// EFFECTIVE EVENT DATE STATUS
+
+eventDateStatus: effectiveDateStatus,
+
+// FINAL DASHBOARD DISPLAY STATUS
+
+displayStatus,
+
+// ALL EVENT DATE STATUSES
+
+eventDateStatuses: event.dates.map(
+  (date) => date.status,
+),
       // ======================================
       // ORIGINAL DATE AND TIME
       // ======================================

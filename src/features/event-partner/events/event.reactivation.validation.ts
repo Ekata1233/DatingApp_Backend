@@ -1,3 +1,4 @@
+import { EventDateStatus, EventReactiveStatus } from "@prisma/client";
 import { z } from "zod";
 
 export const reactivationIdSchema = z
@@ -119,9 +120,17 @@ export const saveReactivationSchema = z
     }
   });
 
+// ======================================================
+// GET REACTIVATION QUERY VALIDATION
+// ======================================================
+
 export const getReactivationQuerySchema = z
   .object({
-    page: z.coerce.number().int().min(1).default(1),
+    page: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .default(1),
 
     limit: z.coerce
       .number()
@@ -129,9 +138,20 @@ export const getReactivationQuerySchema = z
       .min(1)
       .max(100)
       .default(20),
+
+    // REACTIVATION STATUS FILTER
+
+    status: z
+      .nativeEnum(EventReactiveStatus)
+      .optional(),
+
+    // PUBLISHED EVENT DATE STATUS FILTER
+
+    eventDateStatus: z
+      .nativeEnum(EventDateStatus)
+      .optional(),
   })
   .strict();
-
   // ======================================================
 // PAUSE REACTIVATED EVENT VALIDATION
 // ======================================================
