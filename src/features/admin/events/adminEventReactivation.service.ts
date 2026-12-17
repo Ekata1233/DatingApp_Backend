@@ -19,33 +19,76 @@ import {
 // GET ALL REACTIVATION REQUESTS
 // ======================================================
 
-export const getAllAdminReactivationsService = async (
-  query: AdminReactivationQuery
-) => {
-  const { page, limit, status, eventId } = query;
+// ======================================================
+// GET ALL REACTIVATION REQUESTS
+// ======================================================
 
-  const where: Prisma.EventReactivationWhereInput = {
-    event: {
-      is: {
-        isDeleted: false,
-        deletedAt: null,
-      },
+export const getAllAdminReactivationsService = async (
+  query: AdminReactivationQuery,
+) => {
+const {
+  page,
+  limit,
+  status,
+  eventId,
+  eventDateStatus,
+  eventDurationType,
+} = query;
+
+  // ======================================================
+  // STEP 1 - BASE FILTER
+  // ======================================================
+
+const where: Prisma.EventReactivationWhereInput = {
+  event: {
+    is: {
+      isDeleted: false,
+      deletedAt: null,
+
+      ...(eventDurationType
+        ? { eventDurationType }
+        : {}),
     },
-  };
+  },
+};
+
+  // ======================================================
+  // STEP 2 - REACTIVATION STATUS FILTER
+  // ======================================================
 
   if (status) {
     where.status = status;
   } else {
-    // Do not expose unsubmitted organizer drafts.
+    // Exclude unsubmitted organizer drafts by default.
 
     where.status = {
       not: "DRAFT",
     };
   }
 
+  // ======================================================
+  // STEP 3 - ORIGINAL EVENT ID FILTER
+  // ======================================================
+
   if (eventId) {
     where.eventId = eventId;
   }
+
+  // ======================================================
+  // STEP 4 - EVENT DATE STATUS FILTER
+  // ======================================================
+
+  if (eventDateStatus) {
+    where.publishedDates = {
+      some: {
+        status: eventDateStatus,
+      },
+    };
+  }
+
+  // ======================================================
+  // STEP 5 - FETCH REACTIVATIONS AND TOTAL COUNT
+  // ======================================================
 
   const [items, total] = await prisma.$transaction([
     prisma.eventReactivation.findMany({
@@ -67,6 +110,10 @@ export const getAllAdminReactivationsService = async (
       where,
     }),
   ]);
+
+  // ======================================================
+  // STEP 6 - RETURN RESPONSE
+  // ======================================================
 
   return {
     items,

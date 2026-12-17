@@ -2,11 +2,21 @@ import { z } from "zod";
 
 import {
   EventReactiveStatus,
+  EventDateStatus,
+  EventDurationType,
 } from "@prisma/client";
+
+// ======================================================
+// REACTIVATION ID VALIDATION
+// ======================================================
 
 export const adminReactivationIdSchema = z
   .string()
   .uuid("Invalid reactivation ID");
+
+// ======================================================
+// GET ALL REACTIVATION QUERY VALIDATION
+// ======================================================
 
 export const adminReactivationQuerySchema = z
   .object({
@@ -19,13 +29,27 @@ export const adminReactivationQuerySchema = z
       .max(100)
       .default(20),
 
+    // Reactivation status filter
     status: z
       .nativeEnum(EventReactiveStatus)
       .optional(),
 
+    // NEW - Event date status filter
+    eventDateStatus: z
+      .nativeEnum(EventDateStatus)
+      .optional(),
+
+    // Original event ID filter
     eventId: z.string().uuid().optional(),
+    eventDurationType: z
+  .nativeEnum(EventDurationType)
+  .optional(),
   })
   .strict();
+
+// ======================================================
+// REVIEW REACTIVATION VALIDATION
+// ======================================================
 
 export const reviewReactivationSchema =
   z.discriminatedUnion("status", [
@@ -53,6 +77,10 @@ export const reviewReactivationSchema =
       })
       .strict(),
   ]);
+
+// ======================================================
+// TYPES
+// ======================================================
 
 export type AdminReactivationQuery = z.infer<
   typeof adminReactivationQuerySchema

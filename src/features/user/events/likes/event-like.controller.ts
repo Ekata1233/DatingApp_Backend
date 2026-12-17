@@ -7,13 +7,16 @@ type UserRequest = Request & { user?: { id: string } };
 function updateEventLike(update: typeof likeEvent | typeof unlikeEvent) {
   return async (req: UserRequest, res: Response) => {
     const userId = req.user?.id;
+    console.log("user I d : ", userId)
     if (!userId) return res.status(401).json({ success: false, message: "Authentication required" });
 
     const params = eventLikeParamsSchema.safeParse(req.params);
+    console.log("params : ", params)
     if (!params.success) return res.status(400).json({ success: false, message: "Invalid event ID" });
 
     try {
       const data = await update(userId, params.data.eventId);
+      
       console.log("Event not found : ", data)
       if (!data) return res.status(404).json({ success: false, message: "Event not found" });
       return res.json({ success: true, data });

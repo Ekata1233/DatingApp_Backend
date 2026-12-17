@@ -18,7 +18,9 @@ export const createNotification = async ({
   data,
   skipPush = false,
 }: CreateNotificationParams) => {
-
+  if (senderId == null && type !== NotificationType.EVENT_PUBLISHED) {
+    throw new Error("A sender is required for this notification type");
+  }
 
   const notification = await prisma.notification.create({
     data: {
