@@ -4,7 +4,8 @@ import jwt from "jsonwebtoken";
 import { prisma } from "../../../prisma/prismaClient";
 import { generateReferralCode } from "../../../utils/referral";
 import { getNextStep } from "../../../utils/onboardingFlows";
-import { applyReferralReward } from "../referral/referral.helper";
+import { applyReferralReward, runReferralTransaction } from "../referral/referral.helper";
+import type { Prisma } from "@prisma/client";
 const HARDCODED_OTP = process.env.HARDCODED_OTP || "453525";
 /* =========================================================
    CONFIG
@@ -649,7 +650,7 @@ const handleVerifiedUser = async ({
   // USER TRANSACTION
   // =====================================================
 
-  const result = await prisma.$transaction(async (tx) => {
+  const registerOrLogin = async (tx: Prisma.TransactionClient) => {
     // =================================================
     // FIND EXISTING USER
     // =================================================
@@ -1029,7 +1030,11 @@ const handleVerifiedUser = async ({
     });
 
     return userData;
-  });
+  };
+
+  const result = referralCode?.trim()
+    ? await runReferralTransaction(registerOrLogin)
+    : await prisma.$transaction(registerOrLogin);
 
   // =====================================================
   // VALIDATE USER

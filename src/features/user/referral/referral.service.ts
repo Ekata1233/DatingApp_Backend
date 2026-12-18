@@ -11,51 +11,51 @@ import {
   ReferralDashboardResponse,
   ValidateReferralResponse,
 } from "./referral.types";
-import { applyReferralReward } from "./referral.helper";
+import { applyReferralReward, hasSignupReward, runReferralTransaction } from "./referral.helper";
 
-export const validateReferralCode = async (
-  referralCode: string,
-): Promise<ValidateReferralResponse> => {
-  referralCode = referralCode.trim().toUpperCase();
+  export const validateReferralCode = async (
+    referralCode: string,
+  ): Promise<ValidateReferralResponse> => {
+    referralCode = referralCode.trim().toUpperCase();
 
-  if (!referralCode) {
+    if (!referralCode) {
+      return {
+        success: false,
+        message: "Referral code is required.",
+      };
+    }
+
+    const referrer = await prisma.user.findFirst({
+      where: {
+        referralCode,
+        deleted_at: null,
+      },
+      select: {
+        id: true,
+        full_name: true,
+      },
+    });
+
+    if (!referrer) {
+      return {
+        success: false,
+        message: "Invalid referral code.",
+      };
+    }
+
     return {
-      success: false,
-      message: "Referral code is required.",
+      success: true,
+      message: "Referral code is valid.",
+      referrerName: referrer.full_name ?? "Welvors User",
     };
-  }
-
-  const referrer = await prisma.user.findFirst({
-    where: {
-      referralCode,
-      deleted_at: null,
-    },
-    select: {
-      id: true,
-      full_name: true,
-    },
-  });
-
-  if (!referrer) {
-    return {
-      success: false,
-      message: "Invalid referral code.",
-    };
-  }
-
-  return {
-    success: true,
-    message: "Referral code is valid.",
-    referrerName: referrer.full_name ?? "Welvors User",
   };
-};
 
 export const applyReferral = async (
   userId: string,
   referralCode: string
 ) => {
   try {
-    return await prisma.$transaction(
+    return await runReferralTransaction(
       async (tx) => {
 
         // ==========================================
@@ -106,13 +106,6 @@ export const applyReferral = async (
           referralCode
         );
       },
-      {
-        isolationLevel:
-          Prisma.TransactionIsolationLevel
-            .Serializable,
-        maxWait: 10000,
-        timeout: 20000,
-      }
     );
   } catch (error: any) {
     if (error?.code === "P2002") {
@@ -822,7 +815,7 @@ const WAITLIST_PAYMENT_REWARD = 150;
 
 export class ReferralService {
   static async onRegistrationCompleted(userId: string) {
-    return prisma.$transaction(async (tx) => {
+    return runReferralTransaction(async (tx) => {
       const rewardConfig = await tx.rewardConfig.findFirst();
 
       if (!rewardConfig) {
@@ -844,14 +837,14 @@ export class ReferralService {
         return;
       }
 
-      // Reward already given
-      if (
-        referral.status === ReferralStatus.SIGNUP_REWARDED ||
-        referral.status === ReferralStatus.PACKAGE_REWARDED
-      ) {
-       
-        return;
-      }
+      if (referral.status !== ReferralStatus.PENDING) return;
+
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: { phone_number: true, is_phone_verified: true },
+      });
+      if (!user?.is_phone_verified || !user.phone_number ||
+        await hasSignupReward(tx, user.phone_number)) return;
 
       // Referrer's wallet
       const wallet = await tx.wallet.findUnique({

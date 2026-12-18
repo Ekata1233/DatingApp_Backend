@@ -5,8 +5,48 @@ import {
   TransactionStatus,
   TransactionType,
 } from "@prisma/client";
+import { prisma } from "../../../prisma/prismaClient";
 
 type ReferralTx = Prisma.TransactionClient;
+
+// All signup credit paths must read history and write rewards in the same
+// serializable transaction. Retry with a fresh snapshot after a conflict.
+export async function runReferralTransaction<T>(
+  work: (tx: ReferralTx) => Promise<T>,
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await prisma.$transaction(work, {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        maxWait: 10000,
+        timeout: 20000,
+      });
+    } catch (error) {
+      if (attempt >= 3 || !(error instanceof Prisma.PrismaClientKnownRequestError)
+        || error.code !== "P2034") throw error;
+    }
+  }
+}
+
+export async function hasSignupReward(tx: ReferralTx, phone: string) {
+  // OTP registration stores international numbers in canonical form.
+  // Deliberately include soft-deleted accounts and all referrers.
+  const previous = await tx.userReferral.findFirst({
+    where: {
+      referredUser: { phone_number: phone },
+      OR: [
+        { rewardedAt: { not: null } },
+        { status: { in: [
+          ReferralStatus.SIGNUP_REWARDED,
+          ReferralStatus.PACKAGE_REWARDED,
+          ReferralStatus.WAITLIST_REWARDED,
+        ] } },
+      ],
+    },
+    select: { id: true },
+  });
+  return previous !== null;
+}
 
 export const applyReferralReward = async (
   tx: ReferralTx,
@@ -34,6 +74,8 @@ export const applyReferralReward = async (
     select: {
       id: true,
       referralCode: true,
+      phone_number: true,
+      is_phone_verified: true,
       deleted_at: true,
       account_status: true,
     },
@@ -107,6 +149,23 @@ export const applyReferralReward = async (
     throw new Error(
       "You cannot use the referral code of someone you referred.",
     );
+  }
+
+  if (!currentUser.is_phone_verified || !currentUser.phone_number) {
+    throw new Error("Verify your mobile number before applying a referral code.");
+  }
+
+  if (await hasSignupReward(tx, currentUser.phone_number)) {
+    // Preserve package attribution without creating signup wallet entries.
+    await tx.userReferral.create({
+      data: { referrerId: referrer.id, referredUserId: userId },
+    });
+    return {
+      success: true,
+      rewardApplied: false,
+      message: "Referral linked. Signup rewards were already claimed for this mobile number.",
+      data: null,
+    };
   }
 
   // ==========================================
