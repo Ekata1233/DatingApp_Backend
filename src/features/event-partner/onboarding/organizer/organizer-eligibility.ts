@@ -1,6 +1,16 @@
 import type { Prisma, VerifyId } from "@prisma/client";
 import { OrganizerOnboardingError } from "./organizer.types";
 
+export const advanceToBusinessDetails = (partnerId: string, businessId: string) => ({
+  where: {
+    id: businessId,
+    partnerId,
+    status: { in: ["DRAFT", "CHANGES_REQUIRED"] },
+    onboardingStep: "PERSONAL_DETAILS",
+  },
+  data: { onboardingStep: "BUSINESS_DETAILS" },
+} satisfies Prisma.BusinessDetailsUpdateManyArgs);
+
 export const submittedRegistration = {
   documentType: { in: ["UDYAM", "CIN"] },
   status: { in: ["PENDING", "UNDER_REVIEW", "VERIFIED"] },
