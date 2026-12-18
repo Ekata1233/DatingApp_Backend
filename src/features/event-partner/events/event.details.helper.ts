@@ -8,11 +8,7 @@ type EventDetails = Prisma.EventGetPayload<{
   include: typeof eventDetailsInclude;
 }>;
 
-type TicketType =
-  | "MEN"
-  | "WOMEN"
-  | "OTHER"
-  | "COUPLE";
+type TicketType = "MEN" | "WOMEN" | "OTHER" | "COUPLE";
 
 // ======================================================
 // VALID PAID BOOKING FILTER
@@ -22,12 +18,7 @@ const paidBookingWhere = {
   paymentStatus: "PAID",
 
   status: {
-    in: [
-      "CONFIRMED",
-      "PARTIALLY_CANCELLED",
-      "ATTENDED",
-      "COMPLETED",
-    ],
+    in: ["CONFIRMED", "PARTIALLY_CANCELLED", "ATTENDED", "COMPLETED"],
   },
 
   refundStatus: {
@@ -41,13 +32,7 @@ const paidBookingWhere = {
 
 const bookedTicketWhere = {
   status: {
-    in: [
-      "CONFIRMED",
-      "CHECKED_IN",
-      "CHECKED_OUT",
-      "ATTENDED",
-      "NO_SHOW",
-    ],
+    in: ["CONFIRMED", "CHECKED_IN", "CHECKED_OUT", "ATTENDED", "NO_SHOW"],
   },
 } satisfies Prisma.EventBookingTicketWhereInput;
 
@@ -55,9 +40,7 @@ const bookedTicketWhere = {
 // GET HOST DETAILS
 // ======================================================
 
-export const getEventHostDetails = async (
-  event: EventDetails,
-) => {
+export const getEventHostDetails = async (event: EventDetails) => {
   if (!event.host || !event.hostId) {
     return null;
   }
@@ -89,41 +72,38 @@ export const getEventHostDetails = async (
     ],
   };
 
-  const [
-    totalHostedEvents,
-    completedHostedEvents,
-    upcomingHostedEvents,
-  ] = await Promise.all([
-    prisma.event.count({
-      where: hostEventWhere,
-    }),
+  const [totalHostedEvents, completedHostedEvents, upcomingHostedEvents] =
+    await Promise.all([
+      prisma.event.count({
+        where: hostEventWhere,
+      }),
 
-    prisma.event.count({
-      where: {
-        ...hostEventWhere,
+      prisma.event.count({
+        where: {
+          ...hostEventWhere,
 
-        status: "COMPLETED",
-      },
-    }),
+          status: "COMPLETED",
+        },
+      }),
 
-    prisma.event.count({
-      where: {
-        ...hostEventWhere,
+      prisma.event.count({
+        where: {
+          ...hostEventWhere,
 
-        status: "PUBLISHED",
+          status: "PUBLISHED",
 
-        dates: {
-          some: {
-            status: "SCHEDULED",
+          dates: {
+            some: {
+              status: "SCHEDULED",
 
-            startDateTime: {
-              gt: new Date(),
+              startDateTime: {
+                gt: new Date(),
+              },
             },
           },
         },
-      },
-    }),
-  ]);
+      }),
+    ]);
 
   return {
     id: event.host.id,
@@ -136,10 +116,7 @@ export const getEventHostDetails = async (
 
     languages: event.host.languages,
 
-    photoUrl:
-      event.hostPhotoUrl ??
-      event.host.partner?.profilePhoto ??
-      null,
+    photoUrl: event.hostPhotoUrl ?? event.host.partner?.profilePhoto ?? null,
 
     totalHostedEvents,
 
@@ -186,9 +163,7 @@ export const getEventDateBookingSummary = async (
   event: EventBookingSummaryInput,
   eventDateId: string,
 ) => {
-  const eventDate = event.dates.find(
-    (date) => date.id === eventDateId,
-  );
+  const eventDate = event.dates.find((date) => date.id === eventDateId);
 
   if (!eventDate) {
     return null;
@@ -348,16 +323,13 @@ export const getEventDateBookingSummary = async (
   );
 
   const totalBookedSeats = bookedTickets.reduce(
-    (sum, item) =>
-      sum + (item._sum.guestCount ?? 0),
+    (sum, item) => sum + (item._sum.guestCount ?? 0),
     0,
   );
 
   const totalReservedSeats = inventories.reduce(
     (sum, item) =>
-      sum +
-      item.reservedQuantity *
-        (item.ticketType === "COUPLE" ? 2 : 1),
+      sum + item.reservedQuantity * (item.ticketType === "COUPLE" ? 2 : 1),
     0,
   );
 
@@ -365,193 +337,165 @@ export const getEventDateBookingSummary = async (
   // STEP 3 - CALCULATE CAPACITY BY TICKET TYPE
   // ==========================================
 
-  const ticketCapacities = ticketConfigs.map(
-    (config) => {
-      const inventory = inventories.find(
-        (item) =>
-          item.ticketType === config.ticketType,
-      );
-
-      const capacity =
-        inventory?.totalCapacity ?? config.capacity;
-
-      const matchesPriceType =
-        event.priceType === "PER_COUPLE"
-          ? config.ticketType === "COUPLE"
-          : config.ticketType !== "COUPLE";
-
-      const isAllowed =
-        matchesPriceType &&
-        capacity > 0 &&
-        config.priceConfigured &&
-        (inventory?.isActive ?? true);
-
-      return {
-        ...config,
-
-        capacity,
-
-        isAllowed,
-
-        reservedTickets:
-          inventory?.reservedQuantity ?? 0,
-      };
-    },
-  );
-
-  const configuredSeatCapacity =
-    ticketCapacities.reduce(
-      (sum, item) =>
-        sum +
-        (item.isAllowed
-          ? item.capacity * item.guestsPerTicket
-          : 0),
-      0,
+  const ticketCapacities = ticketConfigs.map((config) => {
+    const inventory = inventories.find(
+      (item) => item.ticketType === config.ticketType,
     );
+
+    const capacity = inventory?.totalCapacity ?? config.capacity;
+
+    const matchesPriceType =
+      event.priceType === "PER_COUPLE"
+        ? config.ticketType === "COUPLE"
+        : config.ticketType !== "COUPLE";
+
+    const isAllowed =
+      matchesPriceType &&
+      capacity > 0 &&
+      config.priceConfigured &&
+      (inventory?.isActive ?? true);
+
+    return {
+      ...config,
+
+      capacity,
+
+      isAllowed,
+
+      reservedTickets: inventory?.reservedQuantity ?? 0,
+    };
+  });
+
+  const configuredSeatCapacity = ticketCapacities.reduce(
+    (sum, item) =>
+      sum + (item.isAllowed ? item.capacity * item.guestsPerTicket : 0),
+    0,
+  );
 
   const totalCapacity =
     eventDate.totalGuestCapacity ??
     event.totalCapacity ??
     configuredSeatCapacity;
 
-  const totalRemainingSeats = Math.max(
-    totalCapacity - totalBookedSeats,
-    0,
-  );
+  const totalRemainingSeats = Math.max(totalCapacity - totalBookedSeats, 0);
 
   const totalAvailableSeats = Math.max(
-    totalCapacity -
-      totalBookedSeats -
-      totalReservedSeats,
+    totalCapacity - totalBookedSeats - totalReservedSeats,
     0,
   );
 
   const now = new Date();
+
+  const isEventCancelled =
+    event.status === "CANCELLED" || eventDate.status === "CANCELLED";
 
   const isBookingOpen =
     event.status === "PUBLISHED" &&
     eventDate.status === "SCHEDULED" &&
     eventDate.isBookingEnabled &&
     eventDate.startDateTime > now &&
-    (
-      !eventDate.bookingOpensAt ||
-      eventDate.bookingOpensAt <= now
-    ) &&
-    (
-      !eventDate.bookingClosesAt ||
-      eventDate.bookingClosesAt > now
-    );
+    (!eventDate.bookingOpensAt || eventDate.bookingOpensAt <= now) &&
+    (!eventDate.bookingClosesAt || eventDate.bookingClosesAt > now);
 
   // ==========================================
   // STEP 4 - GENDER-WISE AVAILABILITY
   // ==========================================
 
-  const ticketAvailability = ticketCapacities.map(
-    (config) => {
-      const booked = bookedTickets.find(
-        (item) =>
-          item.ticketType === config.ticketType,
-      );
+  const ticketAvailability = ticketCapacities.map((config) => {
+    const booked = bookedTickets.find(
+      (item) => item.ticketType === config.ticketType,
+    );
 
-      const waitlist = waitlistGroups.find(
-        (item) =>
-          item.ticketType === config.ticketType,
-      );
+    const waitlist = waitlistGroups.find(
+      (item) => item.ticketType === config.ticketType,
+    );
 
-      const bookedTicketCount =
-        booked?._count.id ?? 0;
+    const bookedTicketCount = booked?._count.id ?? 0;
 
-      const bookedSeatCount =
-        booked?._sum.guestCount ?? 0;
+    const bookedSeatCount = booked?._sum.guestCount ?? 0;
 
-      const remainingTickets = Math.max(
-        config.capacity - bookedTicketCount,
-        0,
-      );
+    const remainingTickets = Math.max(config.capacity - bookedTicketCount, 0);
 
-      const availableTickets = config.isAllowed
-        ? Math.max(
-            Math.min(
-              remainingTickets -
-                config.reservedTickets,
+    const availableTickets = config.isAllowed
+      ? Math.max(
+          Math.min(
+            remainingTickets - config.reservedTickets,
 
-              Math.floor(
-                totalAvailableSeats /
-                  config.guestsPerTicket,
-              ),
-            ),
-            0,
-          )
-        : 0;
+            Math.floor(totalAvailableSeats / config.guestsPerTicket),
+          ),
+          0,
+        )
+      : 0;
 
-      const availableSeats =
-        availableTickets * config.guestsPerTicket;
+    console.log("available teicket : ", availableTickets);
+    const availableSeats = availableTickets * config.guestsPerTicket;
 
-      const waitlistCount =
-        waitlist?._count.id ?? 0;
+    const waitlistCount = waitlist?._count.id ?? 0;
 
-      const waitlistQuantity =
-        waitlist?._sum.quantity ?? 0;
+    const waitlistQuantity = waitlist?._sum.quantity ?? 0;
 
-      const status = !config.isAllowed
-        ? "NOT_ALLOWED"
+    const status = !config.isAllowed
+      ? "NOT_ALLOWED"
+      : isEventCancelled
+        ? "CANCELLED"
         : !isBookingOpen
           ? "CLOSED"
           : availableTickets === 0
             ? "FULL"
             : "OPEN";
 
-      return {
-        ticketType: config.ticketType,
+    console.log("status : ", status);
 
-        label: config.label,
+    return {
+      ticketType: config.ticketType,
 
-        icon: config.icon,
+      label: config.label,
 
-        isAllowed: config.isAllowed,
+      icon: config.icon,
 
-        guestsPerTicket: config.guestsPerTicket,
+      isAllowed: config.isAllowed,
 
-        capacity: config.capacity,
+      guestsPerTicket: config.guestsPerTicket,
 
-        seatCapacity:
-          config.capacity * config.guestsPerTicket,
+      capacity: config.capacity,
 
-        bookedTickets: bookedTicketCount,
+      seatCapacity: config.capacity * config.guestsPerTicket,
 
-        bookedSeats: bookedSeatCount,
+      bookedTickets: bookedTicketCount,
 
-        reservedTickets: config.reservedTickets,
+      bookedSeats: bookedSeatCount,
 
-        remainingTickets,
+      reservedTickets: config.reservedTickets,
 
-        remainingSeats:
-          remainingTickets * config.guestsPerTicket,
+      remainingTickets,
 
-        availableTickets,
+      remainingSeats: remainingTickets * config.guestsPerTicket,
 
-        availableSeats,
+      availableTickets,
 
-        waitlistCount,
+      availableSeats,
 
-        waitlistQuantity,
+      waitlistCount,
 
-        isWaitlistEnabled: event.waitlistEnabled,
+      waitlistQuantity,
 
-        canJoinWaitlist:
-          isBookingOpen &&
-          config.isAllowed &&
-          event.waitlistEnabled &&
-          availableTickets === 0,
+      isWaitlistEnabled: event.waitlistEnabled,
 
-        status,
+      canJoinWaitlist:
+        isBookingOpen &&
+        config.isAllowed &&
+        event.waitlistEnabled &&
+        availableTickets === 0,
 
-        displayLabel:
-          `${bookedTicketCount}/${config.capacity}`,
+      status,
 
-        availabilityLabel:
-          status === "NOT_ALLOWED"
-            ? "Not allowed"
+      displayLabel: `${bookedTicketCount}/${config.capacity}`,
+
+      availabilityLabel:
+        status === "NOT_ALLOWED"
+          ? "Not allowed"
+          : status === "CANCELLED"
+            ? "Event cancelled"
             : status === "CLOSED"
               ? "Booking closed"
               : status === "FULL"
@@ -559,9 +503,8 @@ export const getEventDateBookingSummary = async (
                   ? `${waitlistCount} on waitlist`
                   : "Full"
                 : `${availableSeats} seats left`,
-      };
-    },
-  );
+    };
+  });
 
   // ==========================================
   // STEP 5 - RETURN SUMMARY
@@ -605,12 +548,7 @@ export const getEventDateBookingSummary = async (
 
     occupancyPercentage:
       totalCapacity > 0
-        ? Number(
-            (
-              (totalBookedSeats / totalCapacity) *
-              100
-            ).toFixed(2),
-          )
+        ? Number(((totalBookedSeats / totalCapacity) * 100).toFixed(2))
         : 0,
 
     allowedTicketTypes: ticketAvailability
@@ -622,8 +560,7 @@ export const getEventDateBookingSummary = async (
     waitlistEnabled: event.waitlistEnabled,
 
     balanceNote:
-      event.crowdMix === "BALANCED" &&
-      event.priceType === "PER_PERSON"
+      event.crowdMix === "BALANCED" && event.priceType === "PER_PERSON"
         ? "Seats are capped by ticket category to maintain a balanced event."
         : null,
   };
@@ -637,9 +574,7 @@ export const getEventDateBookingSummary = async (
 // RELATED EVENTS - SAME CATEGORY
 // ======================================================
 
-export const getRelatedEvents = async (
-  event: EventDetails,
-) => {
+export const getRelatedEvents = async (event: EventDetails) => {
   if (!event.categoryId) {
     return [];
   }
@@ -720,10 +655,7 @@ export const getRelatedEvents = async (
   // FORMAT DATE
   // ==========================================
 
-  const formatDate = (
-    date: Date,
-    timezone: string,
-  ) => {
+  const formatDate = (date: Date, timezone: string) => {
     return new Intl.DateTimeFormat("en-GB", {
       day: "2-digit",
       month: "short",
@@ -736,10 +668,7 @@ export const getRelatedEvents = async (
   // FORMAT DAY
   // ==========================================
 
-  const formatDay = (
-    date: Date,
-    timezone: string,
-  ) => {
+  const formatDay = (date: Date, timezone: string) => {
     return new Intl.DateTimeFormat("en-GB", {
       weekday: "long",
       timeZone: timezone,
@@ -750,10 +679,7 @@ export const getRelatedEvents = async (
   // FORMAT TIME
   // ==========================================
 
-  const formatTime = (
-    date: Date,
-    timezone: string,
-  ) => {
+  const formatTime = (date: Date, timezone: string) => {
     return new Intl.DateTimeFormat("en-US", {
       hour: "2-digit",
       minute: "2-digit",
@@ -771,9 +697,7 @@ export const getRelatedEvents = async (
   return events.map((item) => {
     const date =
       item.dates.find(
-        (date) =>
-          date.status === "SCHEDULED" &&
-          date.startDateTime > now,
+        (date) => date.status === "SCHEDULED" && date.startDateTime > now,
       ) ??
       item.dates.find(
         (date) =>
@@ -785,8 +709,7 @@ export const getRelatedEvents = async (
       item.dates[item.dates.length - 1] ??
       null;
 
-    const timezone =
-      date?.timezone ?? "Asia/Kolkata";
+    const timezone = date?.timezone ?? "Asia/Kolkata";
 
     return {
       id: item.id,
@@ -795,51 +718,26 @@ export const getRelatedEvents = async (
 
       title: item.title,
 
-      photoUrl:
-        item.photos[0]?.photoUrl ?? null,
+      photoUrl: item.photos[0]?.photoUrl ?? null,
 
-      totalCapacity:
-        date?.totalGuestCapacity ??
-        item.totalCapacity ??
-        0,
+      totalCapacity: date?.totalGuestCapacity ?? item.totalCapacity ?? 0,
 
       status: item.status,
 
-      eventDateStatus:
-        date?.status ?? null,
+      eventDateStatus: date?.status ?? null,
 
-      startDateTime:
-        date?.startDateTime ?? null,
+      startDateTime: date?.startDateTime ?? null,
 
-      endDateTime:
-        date?.endDateTime ?? null,
+      endDateTime: date?.endDateTime ?? null,
 
-      date: date
-        ? formatDate(
-            date.startDateTime,
-            timezone,
-          )
-        : null,
+      date: date ? formatDate(date.startDateTime, timezone) : null,
 
-      day: date
-        ? formatDay(
-            date.startDateTime,
-            timezone,
-          )
-        : null,
+      day: date ? formatDay(date.startDateTime, timezone) : null,
 
-      startTime: date
-        ? formatTime(
-            date.startDateTime,
-            timezone,
-          )
-        : null,
+      startTime: date ? formatTime(date.startDateTime, timezone) : null,
 
       endTime: date?.endDateTime
-        ? formatTime(
-            date.endDateTime,
-            timezone,
-          )
+        ? formatTime(date.endDateTime, timezone)
         : null,
     };
   });
@@ -869,15 +767,9 @@ export const enrichEventDetails = async (
 
   const relevantDates = event.dates
     .filter((date) =>
-      reactivationId
-        ? date.reactivationId === reactivationId
-        : true,
+      reactivationId ? date.reactivationId === reactivationId : true,
     )
-    .sort(
-      (a, b) =>
-        a.startDateTime.getTime() -
-        b.startDateTime.getTime(),
-    );
+    .sort((a, b) => a.startDateTime.getTime() - b.startDateTime.getTime());
 
   // ==========================================
   // STEP 2 - SELECT EVENT DATE
@@ -892,9 +784,7 @@ export const enrichEventDetails = async (
         date.endDateTime > now,
     ) ??
     relevantDates.find(
-      (date) =>
-        date.status === "SCHEDULED" &&
-        date.startDateTime > now,
+      (date) => date.status === "SCHEDULED" && date.startDateTime > now,
     ) ??
     relevantDates[relevantDates.length - 1] ??
     null;
@@ -903,44 +793,30 @@ export const enrichEventDetails = async (
   // STEP 3 - FETCH ADDITIONAL DETAILS
   // ==========================================
 
-  const [
-    host,
-    bookingSummary,
-    whosJoining,
-    relatedEvents,
-    ratingAndReviews,
-  ] = await Promise.all([
-    // Host details
-    getEventHostDetails(event),
+  const [host, bookingSummary, whosJoining, relatedEvents, ratingAndReviews] =
+    await Promise.all([
+      // Host details
+      getEventHostDetails(event),
 
-    // Booking and seat availability
-    selectedDate
-      ? getEventDateBookingSummary(
-          event,
-          selectedDate.id,
-        )
-      : Promise.resolve(null),
+      // Booking and seat availability
+      selectedDate
+        ? getEventDateBookingSummary(event, selectedDate.id)
+        : Promise.resolve(null),
 
-    // Booked user profiles
-    selectedDate
-      ? getWhosJoining(
-          event.id,
-          selectedDate.id,
-        )
-      : Promise.resolve({
-          totalBookedUsers: 0,
-          users: [],
-        }),
+      // Booked user profiles
+      selectedDate
+        ? getWhosJoining(event.id, selectedDate.id)
+        : Promise.resolve({
+            totalBookedUsers: 0,
+            users: [],
+          }),
 
-    // Same category events
-    getRelatedEvents(event),
+      // Same category events
+      getRelatedEvents(event),
 
-    // Rating and reviews - NEW
-    getEventRatingAndReviews(
-      event.id,
-      reactivationId,
-    ),
-  ]);
+      // Rating and reviews - NEW
+      getEventRatingAndReviews(event.id, reactivationId),
+    ]);
 
   // ==========================================
   // STEP 4 - FINAL RESPONSE
@@ -952,8 +828,7 @@ export const enrichEventDetails = async (
 
     host,
 
-    selectedEventDateId:
-      selectedDate?.id ?? null,
+    selectedEventDateId: selectedDate?.id ?? null,
 
     bookingSummary,
 
@@ -1068,13 +943,16 @@ export const getWhosJoining = async (
     },
   });
 
-  const usersById = new Map<string, {
-    userId: string;
-    fullName: (typeof bookings)[number]["user"]["full_name"];
-    photoUrl: string | null;
-    isGovernmentIdVerified: boolean;
-    ticketCounts?: Record<TicketType, number>;
-  }>();
+  const usersById = new Map<
+    string,
+    {
+      userId: string;
+      fullName: (typeof bookings)[number]["user"]["full_name"];
+      photoUrl: string | null;
+      isGovernmentIdVerified: boolean;
+      ticketCounts?: Record<TicketType, number>;
+    }
+  >();
 
   for (const booking of bookings) {
     let user = usersById.get(booking.userId);
@@ -1137,81 +1015,78 @@ export const getEventRatingAndReviews = async (
   // STEP 2 - FETCH RATINGS AND REVIEWS
   // ==========================================
 
-  const [ratingSummary, reviews] =
-    await prisma.$transaction([
-      prisma.eventReview.aggregate({
-        where,
+  const [ratingSummary, reviews] = await prisma.$transaction([
+    prisma.eventReview.aggregate({
+      where,
 
-        _avg: {
-          rating: true,
-        },
+      _avg: {
+        rating: true,
+      },
 
-        _count: {
-          id: true,
-        },
-      }),
+      _count: {
+        id: true,
+      },
+    }),
 
-      prisma.eventReview.findMany({
-        where,
+    prisma.eventReview.findMany({
+      where,
 
-        orderBy: {
-          createdAt: "desc",
-        },
+      orderBy: {
+        createdAt: "desc",
+      },
 
-        select: {
-          id: true,
+      select: {
+        id: true,
 
-          userId: true,
+        userId: true,
 
-          rating: true,
+        rating: true,
 
-          title: true,
+        title: true,
 
-          review: true,
+        review: true,
 
-          photos: true,
+        photos: true,
 
-          user: {
-            select: {
-              id: true,
+        user: {
+          select: {
+            id: true,
 
-              full_name: true,
+            full_name: true,
 
-              // First profile image
-              photos: {
-                where: {
-                  media_type: "IMAGE",
+            // First profile image
+            photos: {
+              where: {
+                media_type: "IMAGE",
+              },
+
+              orderBy: [
+                {
+                  order: "asc",
                 },
-
-                orderBy: [
-                  {
-                    order: "asc",
-                  },
-                  {
-                    created_at: "asc",
-                  },
-                ],
-
-                take: 1,
-
-                select: {
-                  media_url: true,
+                {
+                  created_at: "asc",
                 },
+              ],
+
+              take: 1,
+
+              select: {
+                media_url: true,
               },
             },
           },
         },
-      }),
-    ]);
+      },
+    }),
+  ]);
 
   // ==========================================
   // STEP 3 - FORMAT RESPONSE
   // ==========================================
 
   return {
-    averageRating: Number(
-      (ratingSummary._avg.rating ?? 0).toFixed(1),
-    ),
+    averageRating: Number((ratingSummary._avg.rating ?? 0).toFixed(1)),
 
     totalReviews: ratingSummary._count.id,
 
@@ -1225,8 +1100,7 @@ export const getEventRatingAndReviews = async (
 
         fullName: item.user.full_name,
 
-        photoUrl:
-          item.user.photos[0]?.media_url ?? null,
+        photoUrl: item.user.photos[0]?.media_url ?? null,
       },
 
       rating: item.rating,
@@ -1244,13 +1118,11 @@ export const getEventRatingAndReviews = async (
 // PUBLIC HOST DETAILS FOR USER EVENT API
 // ======================================================
 
-export const getPublicEventHostDetails = async (
-  event: {
-    hostId: string | null;
-    businessDetailsId: string | null;
-    hostPhotoUrl: string | null;
-  },
-) => {
+export const getPublicEventHostDetails = async (event: {
+  hostId: string | null;
+  businessDetailsId: string | null;
+  hostPhotoUrl: string | null;
+}) => {
   if (!event.hostId || !event.businessDetailsId) {
     return null;
   }
@@ -1306,47 +1178,44 @@ export const getPublicEventHostDetails = async (
     ],
   };
 
-  const [
-    totalHostedEvents,
-    completedHostedEvents,
-    upcomingHostedEvents,
-  ] = await Promise.all([
-    prisma.event.count({
-      where: {
-        ...hostEventWhere,
+  const [totalHostedEvents, completedHostedEvents, upcomingHostedEvents] =
+    await Promise.all([
+      prisma.event.count({
+        where: {
+          ...hostEventWhere,
 
-        publishedAt: {
-          not: null,
+          publishedAt: {
+            not: null,
+          },
         },
-      },
-    }),
+      }),
 
-    prisma.event.count({
-      where: {
-        ...hostEventWhere,
+      prisma.event.count({
+        where: {
+          ...hostEventWhere,
 
-        status: "COMPLETED",
-      },
-    }),
+          status: "COMPLETED",
+        },
+      }),
 
-    prisma.event.count({
-      where: {
-        ...hostEventWhere,
+      prisma.event.count({
+        where: {
+          ...hostEventWhere,
 
-        status: "PUBLISHED",
+          status: "PUBLISHED",
 
-        dates: {
-          some: {
-            status: "SCHEDULED",
+          dates: {
+            some: {
+              status: "SCHEDULED",
 
-            startDateTime: {
-              gt: new Date(),
+              startDateTime: {
+                gt: new Date(),
+              },
             },
           },
         },
-      },
-    }),
-  ]);
+      }),
+    ]);
 
   return {
     id: host.id,
@@ -1355,10 +1224,7 @@ export const getPublicEventHostDetails = async (
 
     languages: host.languages,
 
-    photoUrl:
-      event.hostPhotoUrl ??
-      host.partner?.profilePhoto ??
-      null,
+    photoUrl: event.hostPhotoUrl ?? host.partner?.profilePhoto ?? null,
 
     totalHostedEvents,
 
@@ -1482,10 +1348,7 @@ export const getPublicRelatedEvents = async (
     },
   });
 
-  const formatDate = (
-    date: Date,
-    timezone: string,
-  ) =>
+  const formatDate = (date: Date, timezone: string) =>
     new Intl.DateTimeFormat("en-GB", {
       day: "2-digit",
       month: "short",
@@ -1493,19 +1356,13 @@ export const getPublicRelatedEvents = async (
       timeZone: timezone,
     }).format(date);
 
-  const formatDay = (
-    date: Date,
-    timezone: string,
-  ) =>
+  const formatDay = (date: Date, timezone: string) =>
     new Intl.DateTimeFormat("en-GB", {
       weekday: "long",
       timeZone: timezone,
     }).format(date);
 
-  const formatTime = (
-    date: Date,
-    timezone: string,
-  ) =>
+  const formatTime = (date: Date, timezone: string) =>
     new Intl.DateTimeFormat("en-US", {
       hour: "2-digit",
       minute: "2-digit",
@@ -1516,8 +1373,7 @@ export const getPublicRelatedEvents = async (
   return events.map((item) => {
     const date = item.dates[0];
 
-    const timezone =
-      date?.timezone ?? "Asia/Kolkata";
+    const timezone = date?.timezone ?? "Asia/Kolkata";
 
     return {
       id: item.id,
@@ -1526,51 +1382,26 @@ export const getPublicRelatedEvents = async (
 
       title: item.title,
 
-      photoUrl:
-        item.photos[0]?.photoUrl ?? null,
+      photoUrl: item.photos[0]?.photoUrl ?? null,
 
-      totalCapacity:
-        date?.totalGuestCapacity ??
-        item.totalCapacity ??
-        0,
+      totalCapacity: date?.totalGuestCapacity ?? item.totalCapacity ?? 0,
 
       status: item.status,
 
-      eventDateStatus:
-        date?.status ?? null,
+      eventDateStatus: date?.status ?? null,
 
-      startDateTime:
-        date?.startDateTime ?? null,
+      startDateTime: date?.startDateTime ?? null,
 
-      endDateTime:
-        date?.endDateTime ?? null,
+      endDateTime: date?.endDateTime ?? null,
 
-      date: date
-        ? formatDate(
-            date.startDateTime,
-            timezone,
-          )
-        : null,
+      date: date ? formatDate(date.startDateTime, timezone) : null,
 
-      day: date
-        ? formatDay(
-            date.startDateTime,
-            timezone,
-          )
-        : null,
+      day: date ? formatDay(date.startDateTime, timezone) : null,
 
-      startTime: date
-        ? formatTime(
-            date.startDateTime,
-            timezone,
-          )
-        : null,
+      startTime: date ? formatTime(date.startDateTime, timezone) : null,
 
       endTime: date?.endDateTime
-        ? formatTime(
-            date.endDateTime,
-            timezone,
-          )
+        ? formatTime(date.endDateTime, timezone)
         : null,
     };
   });
@@ -1580,9 +1411,7 @@ export const getPublicRelatedEvents = async (
 // GET EVENT LIKES SUMMARY
 // ======================================================
 
-export const getEventLikesSummary = async (
-  eventId: string,
-) => {
+export const getEventLikesSummary = async (eventId: string) => {
   const likes = await prisma.eventLike.findMany({
     where: {
       eventId,
@@ -1640,8 +1469,7 @@ export const getEventLikesSummary = async (
 
       fullName: like.user.full_name,
 
-      photoUrl:
-        like.user.photos[0]?.media_url ?? null,
+      photoUrl: like.user.photos[0]?.media_url ?? null,
 
       likedAt: like.createdAt,
     })),
