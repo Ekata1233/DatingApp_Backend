@@ -469,6 +469,14 @@ export const reviewRegistrationDocumentService =
         }
 
         // ======================================
+        // Supply a legal name for non-GST agreements after manual review.
+        if (input.status === "VERIFIED" && ["CIN", "UDYAM"].includes(document.documentType)) {
+          await tx.businessDetails.updateMany({
+            where: { id: document.businessId, gstVerificationStatus: { not: "VERIFIED" }, legalName: null },
+            data: { legalName: input.registeredName },
+          });
+        }
+
         // SYNCHRONIZE MCA VERIFICATION
         // ======================================
 

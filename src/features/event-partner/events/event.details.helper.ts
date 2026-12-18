@@ -159,6 +159,116 @@ type EventBookingSummaryInput = Pick<
     | "bookingClosesAt"
   >[];
 };
+export async function getBookedSeatsByDate(dateIds: string[]) {
+  if (!dateIds.length) return new Map<string, number>();
+  const totals = await prisma.$queryRaw<{ eventDateId: string; seats: number }[]>`
+          SELECT b."eventDateId", SUM(t."guestCount")::int AS seats
+          FROM "EventBooking" b
+          JOIN "EventBookingTicket" t ON t."bookingId" = b.id
+          WHERE b."eventDateId" IN (${Prisma.join(dateIds.map(id => Prisma.sql`${id}::uuid`))})
+            AND b."paymentStatus"::text = ${paidBookingWhere.paymentStatus}
+            AND b.status::text IN (${Prisma.join(paidBookingWhere.status.in)})
+            AND b."refundStatus"::text <> ${paidBookingWhere.refundStatus.not}
+            AND t.status::text IN (${Prisma.join(bookedTicketWhere.status.in)})
+          GROUP BY b."eventDateId"`;
+  return new Map(totals.map(row => [row.eventDateId, row.seats]));
+}
+
+export function getSeatCapacity(
+  event: Omit<EventBookingSummaryInput, "dates" | "status" | "crowdMix" | "waitlistEnabled">,
+  eventDate: { totalGuestCapacity: number | null },
+  inventories: {
+    ticketType: TicketType;
+    totalCapacity: number;
+    reservedQuantity: number;
+    isActive: boolean;
+  }[],
+) {
+  const ticketConfigs: {
+    ticketType: TicketType;
+    label: string;
+    icon: string;
+    capacity: number;
+    guestsPerTicket: number;
+    priceConfigured: boolean;
+  }[] = [
+    {
+      ticketType: "MEN",
+      label: "Men",
+      icon: "👨",
+      capacity: event.menCapacity ?? 0,
+      guestsPerTicket: 1,
+      priceConfigured: event.menEntryPrice !== null,
+    },
+    {
+      ticketType: "WOMEN",
+      label: "Women",
+      icon: "👩",
+      capacity: event.womenCapacity ?? 0,
+      guestsPerTicket: 1,
+      priceConfigured: event.womenEntryPrice !== null,
+    },
+    {
+      ticketType: "OTHER",
+      label: "Other",
+      icon: "👤",
+      capacity: event.otherCapacity ?? 0,
+      guestsPerTicket: 1,
+      priceConfigured: event.otherEntryPrice !== null,
+    },
+    {
+      ticketType: "COUPLE",
+      label: "Couples",
+      icon: "💑",
+      capacity: event.coupleCapacity ?? 0,
+      guestsPerTicket: 2,
+      priceConfigured: event.coupleEntryPrice !== null,
+    },
+  ];
+
+  const ticketCapacities = ticketConfigs.map((config) => {
+    const inventory = inventories.find(
+      (item) => item.ticketType === config.ticketType,
+    );
+
+    const capacity = inventory?.totalCapacity ?? config.capacity;
+
+    const matchesPriceType =
+      event.priceType === "PER_COUPLE"
+        ? config.ticketType === "COUPLE"
+        : config.ticketType !== "COUPLE";
+
+    const isAllowed =
+      matchesPriceType &&
+      capacity > 0 &&
+      config.priceConfigured &&
+      (inventory?.isActive ?? true);
+
+    return {
+      ...config,
+
+      capacity,
+
+      isAllowed,
+
+      reservedTickets: inventory?.reservedQuantity ?? 0,
+    };
+  });
+
+  const configuredSeatCapacity = ticketCapacities.reduce(
+    (sum, item) =>
+      sum + (item.isAllowed ? item.capacity * item.guestsPerTicket : 0),
+    0,
+  );
+
+  const totalCapacity =
+    eventDate.totalGuestCapacity ??
+    event.totalCapacity ??
+    configuredSeatCapacity;
+
+  return { ticketCapacities, totalCapacity };
+}
+
 export const getEventDateBookingSummary = async (
   event: EventBookingSummaryInput,
   eventDateId: string,
@@ -268,53 +378,7 @@ export const getEventDateBookingSummary = async (
   ]);
 
   // ==========================================
-  // STEP 1 - CONFIGURE TICKET TYPES
-  // ==========================================
-
-  const ticketConfigs: {
-    ticketType: TicketType;
-    label: string;
-    icon: string;
-    capacity: number;
-    guestsPerTicket: number;
-    priceConfigured: boolean;
-  }[] = [
-    {
-      ticketType: "MEN",
-      label: "Men",
-      icon: "👨",
-      capacity: event.menCapacity ?? 0,
-      guestsPerTicket: 1,
-      priceConfigured: event.menEntryPrice !== null,
-    },
-    {
-      ticketType: "WOMEN",
-      label: "Women",
-      icon: "👩",
-      capacity: event.womenCapacity ?? 0,
-      guestsPerTicket: 1,
-      priceConfigured: event.womenEntryPrice !== null,
-    },
-    {
-      ticketType: "OTHER",
-      label: "Other",
-      icon: "👤",
-      capacity: event.otherCapacity ?? 0,
-      guestsPerTicket: 1,
-      priceConfigured: event.otherEntryPrice !== null,
-    },
-    {
-      ticketType: "COUPLE",
-      label: "Couples",
-      icon: "💑",
-      capacity: event.coupleCapacity ?? 0,
-      guestsPerTicket: 2,
-      priceConfigured: event.coupleEntryPrice !== null,
-    },
-  ];
-
-  // ==========================================
-  // STEP 2 - CALCULATE TOTAL BOOKED SEATS
+  // STEP 2 - CALCULATE TOTAL BOOKED SEATS  // STEP 2 - CALCULATE TOTAL BOOKED SEATS
   // ==========================================
 
   const totalBookedTickets = bookedTickets.reduce(
@@ -337,45 +401,7 @@ export const getEventDateBookingSummary = async (
   // STEP 3 - CALCULATE CAPACITY BY TICKET TYPE
   // ==========================================
 
-  const ticketCapacities = ticketConfigs.map((config) => {
-    const inventory = inventories.find(
-      (item) => item.ticketType === config.ticketType,
-    );
-
-    const capacity = inventory?.totalCapacity ?? config.capacity;
-
-    const matchesPriceType =
-      event.priceType === "PER_COUPLE"
-        ? config.ticketType === "COUPLE"
-        : config.ticketType !== "COUPLE";
-
-    const isAllowed =
-      matchesPriceType &&
-      capacity > 0 &&
-      config.priceConfigured &&
-      (inventory?.isActive ?? true);
-
-    return {
-      ...config,
-
-      capacity,
-
-      isAllowed,
-
-      reservedTickets: inventory?.reservedQuantity ?? 0,
-    };
-  });
-
-  const configuredSeatCapacity = ticketCapacities.reduce(
-    (sum, item) =>
-      sum + (item.isAllowed ? item.capacity * item.guestsPerTicket : 0),
-    0,
-  );
-
-  const totalCapacity =
-    eventDate.totalGuestCapacity ??
-    event.totalCapacity ??
-    configuredSeatCapacity;
+  const { ticketCapacities, totalCapacity } = getSeatCapacity(event, eventDate, inventories);
 
   const totalRemainingSeats = Math.max(totalCapacity - totalBookedSeats, 0);
 

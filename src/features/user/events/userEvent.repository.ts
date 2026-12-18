@@ -9,6 +9,7 @@ import {
 } from "@prisma/client";
 
 import { prisma } from "../../../prisma/prismaClient";
+import { getBookedSeatsByDate } from "../../event-partner/events/event.details.helper";
 
 import {
   UserEventFilters,
@@ -360,6 +361,22 @@ export const getUserEventCardSelect = (now: Date) =>
 //   );
 // };
 
+export async function findEventSeatData(dateIds: string[], fallbackIds: string[]) {
+  const [bookedSeats, inventories] = await Promise.all([
+    getBookedSeatsByDate(dateIds),
+    fallbackIds.length
+      ? prisma.eventTicketInventory.findMany({
+          where: { eventDateId: { in: fallbackIds } },
+          select: {
+            eventDateId: true, ticketType: true, totalCapacity: true,
+            reservedQuantity: true, isActive: true,
+          },
+        })
+      : [],
+  ]);
+  return { bookedSeats, inventories };
+}
+
 export const findUserPublishedEvents = async (
   allowedVisibilities: EventVisibility[],
   page: number,
@@ -633,6 +650,7 @@ export const findUserPublishedEvents = async (
         isPrimary: true,
 
         isMoreDate: true,
+        totalGuestCapacity: true,
       },
     },
 
@@ -761,6 +779,7 @@ export const findUserPublishedEvents = async (
   // ADVANCED FILTERING AND PRICE SORTING
   // ==========================================
 
+  const sortByStartDate = type === "all" || type === "weekend";
   const requiresAdvancedFiltering =
     when !== "any" || budget !== "any" || sortBy !== "recommended";
 
@@ -903,10 +922,10 @@ export const findUserPublishedEvents = async (
         });
 
       // ======================================
-      // 3. RECOMMENDED WEEKEND SORTING
+      // 3. EARLIEST MATCHING START FIRST
       // ======================================
 
-      if (type === "weekend") {
+      if (sortByStartDate) {
         filteredEvents.sort((a, b) => {
           const dateA = a.nearestDate?.getTime() ?? Number.MAX_SAFE_INTEGER;
 
@@ -1023,10 +1042,10 @@ export const findUserPublishedEvents = async (
   }
 
   // ==========================================
-  // 7. WEEKEND EVENTS - NEAREST DATE FIRST
+  // 7. ALL / WEEKEND EVENTS - NEAREST DATE FIRST
   // ==========================================
 
-  if (type === "weekend") {
+  if (sortByStartDate) {
     return prisma.$transaction(async (tx) => {
       const groupedDates = await tx.eventDate.groupBy({
         by: ["eventId"],
@@ -1095,7 +1114,7 @@ export const findUserPublishedEvents = async (
   }
 
   // ==========================================
-  // 8. ALL / TRENDING / POPULAR EVENTS
+  // 8. TRENDING / POPULAR EVENTS
   // ==========================================
 
   const [events, total] = await prisma.$transaction([

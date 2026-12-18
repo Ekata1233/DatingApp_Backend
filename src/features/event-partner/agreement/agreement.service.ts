@@ -1,3 +1,4 @@
+import { hasVerifiedBusinessProof, verifiedBusinessFilter, verifiedDocuments } from "../onboarding/organizer/organizer-eligibility";
 import { randomUUID } from "crypto";
 
 import { Prisma } from "@prisma/client";
@@ -29,26 +30,9 @@ import { prisma } from "../../../prisma/prismaClient";
 // ==========================================
 
 // Shared eligibility rules for new and existing organizers.
-const canSignAgreement = (business: {
-  status: string;
-  gstVerificationStatus: string | null;
-  panVerificationStatus: string | null;
-}) =>
-  (business.status === "AGREEMENT_PENDING" ||
-    business.status === "ACTIVE") &&
-  (business.gstVerificationStatus === "VERIFIED" ||
-    business.panVerificationStatus === "VERIFIED");
-
-const verifiedTaxFilter = {
-  OR: [
-    {
-      gstVerificationStatus: "VERIFIED" as const,
-    },
-    {
-      panVerificationStatus: "VERIFIED" as const,
-    },
-  ],
-};
+const canSignAgreement = (business: Awaited<ReturnType<typeof getBusinessDetails>>) =>
+  (business.status === "AGREEMENT_PENDING" || business.status === "ACTIVE") &&
+  hasVerifiedBusinessProof(business);
 
 const getBusinessDetails = async (
   identity: AgreementIdentity,
@@ -56,6 +40,7 @@ const getBusinessDetails = async (
 
   const business =
     await prisma.businessDetails.findFirst({
+      include: { registrationDocuments: verifiedDocuments },
       where: {
         id: identity.businessId,
         partnerId: identity.partnerId,
@@ -292,7 +277,7 @@ export const generateOrganizerAgreementService =
 
     if (!canSignAgreement(business)) {
   throw new AgreementError(
-    "Business must be ACTIVE or AGREEMENT_PENDING with verified GST or PAN",
+    "Business must be ACTIVE or AGREEMENT_PENDING with verified GST, UDYAM or CIN",
     409,
   );
 }
@@ -342,7 +327,7 @@ export const generateOrganizerAgreementService =
                   id: identity.businessId,
                   partnerId: identity.partnerId,
 status: { in: ["AGREEMENT_PENDING", "ACTIVE"] },
-                  ...verifiedTaxFilter,
+                  ...verifiedBusinessFilter,
                   legalName: business.legalName,
                 },
               });
@@ -499,7 +484,7 @@ export const submitOrganizerAgreementService =
 
   if (!canSignAgreement(business)) {
   throw new AgreementError(
-    "Business must be ACTIVE or AGREEMENT_PENDING with verified GST or PAN",
+    "Business must be ACTIVE or AGREEMENT_PENDING with verified GST, UDYAM or CIN",
     409,
   );
 }
@@ -596,7 +581,7 @@ export const submitOrganizerAgreementService =
       partnerId,
 
       status: { in: ["AGREEMENT_PENDING", "ACTIVE"] },
-                  ...verifiedTaxFilter,
+                  ...verifiedBusinessFilter,
                   legalName:
         existing.businessLegalName,
     },
