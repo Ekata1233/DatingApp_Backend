@@ -1,10 +1,24 @@
 import { Request, Response } from "express";
-import { reportIdSchema } from "../../user/report/report.validation";
+import { receivedQuery, reportIdSchema } from "../../user/report/report.validation";
 import { reportQuery, reviewReport } from "./adminReport.validation";
-import { getAdminReportByIdService, getAllUserReportsService, reviewReportService } from "./adminReport.service";
+import { getAdminReportByIdService, getAllUserReportsService, getReporterSummary, getReportedUsers, reviewReportService } from "./adminReport.service";
+
+export async function listReportedUsers(req: Request, res: Response) {
+  const { page, limit } = receivedQuery.parse(req.query);
+  const result = await getReportedUsers(reportIdSchema.parse(req.params.userId), page, limit);
+  res.json({ success: true, ...result });
+}
+
+export async function reporterSummary(req: Request, res: Response) {
+  const reportedId = reportIdSchema.parse(req.params.userId);
+  const data = await getReporterSummary(reportedId);
+  res.json({ success: true, data });
+}
 
 export async function listReports(req: Request, res: Response) {
-  const result = await getAllUserReportsService(reportQuery.parse(req.query));
+  const query = reportQuery.parse(req.query);
+  if (req.params.userId) query.reportedId = reportIdSchema.parse(req.params.userId);
+  const result = await getAllUserReportsService(query);
   res.json({ success: true, message: "Reports fetched successfully", ...result });
 }
 

@@ -1,12 +1,13 @@
 import { Router } from "express";
 import authMiddleware from "../../../middleware/auth.middleware";
 import adminReports from "../../admin/report/adminReport.routes";
-import { createUserReportController, getMyReportByIdController, getMyReportsController } from "./report.controller";
+import { receivedReports, createUserReportController, getMyReportByIdController, getMyReportsController } from "./report.controller";
 import { reportErrorHandler } from "./report.shared";
 
 const userReports = Router();
 userReports.post("/", authMiddleware, createUserReportController);
 userReports.get("/my", authMiddleware, getMyReportsController);
+userReports.get("/received/:userId", authMiddleware, receivedReports);
 userReports.get("/:reportId", authMiddleware, getMyReportByIdController);
 
 // The central router mounts this same module under both /user and /admin.

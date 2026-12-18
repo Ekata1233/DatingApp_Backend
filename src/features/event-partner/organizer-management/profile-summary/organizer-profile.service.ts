@@ -1014,7 +1014,7 @@ const reviewFilter: Prisma.BusinessReviewWhereInput = {
 
       instagramUrl: business.instagramUrl,
 
-      website: business.website,
+      website: "https://welvors.com/",
     },
 
     actions: {

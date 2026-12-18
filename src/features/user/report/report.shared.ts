@@ -86,3 +86,22 @@ export const reportErrorHandler: ErrorRequestHandler = (error, req, res, next) =
     res.status(500).json({ success: false, message: "Report request failed" });
   }
 };
+
+export const demographicFields = {
+  gender: true, birth_date: true, profile: { select: { city: true } },
+} as const;
+
+export function demographics(user: {
+  gender: string | null; birth_date: Date | null; profile: { city: string | null } | null;
+}, today = new Date()) {
+  const birth = user.birth_date;
+  let age = null;
+  if (birth) {
+    age = today.getUTCFullYear() - birth.getUTCFullYear();
+    if (today.getUTCMonth() < birth.getUTCMonth() ||
+        (today.getUTCMonth() === birth.getUTCMonth() && today.getUTCDate() < birth.getUTCDate())) {
+      age--;
+    }
+  }
+  return { gender: user.gender, age, city: user.profile?.city ?? null };
+}

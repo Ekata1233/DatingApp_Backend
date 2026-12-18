@@ -126,19 +126,46 @@ export const findAllReactivations = async (
   const [items, total] =
     await prisma.$transaction([
       prisma.eventReactivation.findMany({
-        where,
+  where,
 
-        include: reactivationInclude,
+  include: {
+    ...reactivationInclude,
 
-        orderBy: [
-          { createdAt: "desc" },
-          { id: "desc" },
-        ],
+    event: {
+      select: {
+        ...reactivationInclude.event.select,
 
-        skip: (page - 1) * limit,
+        // SINGLE_DAY event photo
+        venue: {
+          select: {
+            photoUrl: true,
+          },
+        },
 
-        take: limit,
-      }),
+        // MULTI_DAY event first photo
+        photos: {
+          orderBy: [
+            { sortOrder: "asc" },
+            { id: "asc" },
+          ],
+          take: 1,
+          select: {
+            photoUrl: true,
+          },
+        },
+      },
+    },
+  },
+
+  orderBy: [
+    { createdAt: "desc" },
+    { id: "desc" },
+  ],
+
+  skip: (page - 1) * limit,
+
+  take: limit,
+}),
 
       prisma.eventReactivation.count({
         where,
@@ -162,18 +189,29 @@ export const findAllReactivations = async (
           reactivation.publishedDates,
         );
 
-      return {
-        ...reactivation,
+     const { photos, venue, ...eventDetails } =
+  reactivation.event;
 
-        eventDateStatus,
+return {
+  ...reactivation,
 
-        displayStatus,
+  event: eventDetails,
 
-        eventDateStatuses:
-          reactivation.publishedDates.map(
-            (date) => date.status,
-          ),
-      };
+  // Event photo based on duration type
+  photoUrl:
+    reactivation.event.eventDurationType === "MULTI_DAY"
+      ? (photos[0]?.photoUrl ?? null)
+      : (venue?.photoUrl ?? null),
+
+  eventDateStatus,
+
+  displayStatus,
+
+  eventDateStatuses:
+    reactivation.publishedDates.map(
+      (date) => date.status,
+    ),
+};
     },
   );
 

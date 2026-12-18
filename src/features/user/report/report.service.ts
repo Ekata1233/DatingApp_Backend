@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../../../prisma/prismaClient";
 import { CreateReportInput } from "./report.validation";
 import {
-  reportDetails, hasReportFlag, profile, profileFields, publicStatus, ReportError, reportFields,
+  demographics, demographicFields, reportDetails, hasReportFlag, profile, profileFields, publicStatus, ReportError, reportFields,
 } from "./report.shared";
 
 export async function createUserReportService(reporterId: string, input: CreateReportInput) {
@@ -82,4 +82,30 @@ export async function getMyReportByIdService(userId: string, reportId: string) {
   const [report] = await ownReports(userId, reportId);
   if (!report) throw new ReportError(404, "Report not found");
   return report;
+}
+
+export async function getReceivedReportsService(reportedId: string, page: number, limit: number) {
+  const modern = await hasReportFlag();
+  const where: Prisma.UserReportWhereInput = {
+    reportedId, status: modern ? { in: ["VERIFIED", "RESOLVED"] } : "RESOLVED",
+  };
+  const [rows, total] = await prisma.$transaction([
+    prisma.userReport.findMany({
+      where, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: (page - 1) * limit, take: limit,
+      select: {
+        id: true, description: true, createdAt: true, reason: modern, alsoBlock: modern,
+        reporter: { select: demographicFields },
+      },
+    }),
+    prisma.userReport.count({ where }),
+  ]);
+  const details = await reportDetails(rows);
+  return {
+    count: rows.length, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    data: rows.map(row => ({
+      reporter: demographics(row.reporter), reportedAt: row.createdAt, status: "VERIFIED",
+      reason: details(row).reason, description: row.description,
+    })),
+  };
 }

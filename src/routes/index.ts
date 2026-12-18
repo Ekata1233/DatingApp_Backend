@@ -144,6 +144,7 @@ router.use("/user", mobileAuthRoutes, googleAuthRoutes, userManageRoutes, profil
 router.use("/user", mobileAuthRoutes, googleAuthRoutes, userManageRoutes, profileRoutes, referralRoutes, userWaitlistRoutes, roseRoutes, editProfileRoutes, compliRoutes,  payoutMethodRoutes)
 router.use("/user", blockRoutes)
 router.use("/user", reportRoutes)
+router.use("/user-report", reportRoutes)
 router.use("/user", feedRoutes)
 router.use("/user", detailsRoutes,eventsBookingRoutes)
 
@@ -266,6 +267,7 @@ import eventCategoryRoutes from "../features/event-partner/event-category/event-
 import eventsRoutes from "../features/event-partner/events/event.routes"
 import eventChatRoutes from "../features/event-partner/chat/eventChat.routes"
 import partnerEventReviewRoutes from "../features/event-partner/events/review/event-review.routes"
+import organizerAccountRoutes from "../features/event-partner/organizer-management/account/account.routes";
 import organizerBankAccountRoutes from "../features/event-partner/organizer-management/bank-account.routes"
 import organizerBrandPageRoutes from "../features/event-partner/organizer-management/brand-page.routes"
 import { admin } from "googleapis/build/src/apis/admin";
@@ -305,11 +307,12 @@ import adminBusinessRegistrationRoutes from "../features/admin/business-registra
 import organizerAgreementRoutes from "../features/admin/organizer-agreement/organizerAgreement.routes"
 import agreementRoutes from "../features/event-partner/agreement/agreement.routes"
 import commitmentRoutes from "../features/admin/commitment/commitment.routes"
-
+import accountsRoutes from "../features/event-partner/organizer-management/account/account.routes";
 
 
 router.use("/event-partner/chat", eventChatRoutes)
-router.use("/event-partner",partnerAuthRoutes,emailVerificationRoutes,organizerRoutes,businessRegistrationRoutes)
+router.use("/event-partner",partnerAuthRoutes,emailVerificationRoutes,organizerRoutes,businessRegistrationRoutes,accountsRoutes)
+router.use("/event-partner/organizer-management/account", organizerAccountRoutes);
 router.use("/event-partner/organizer-management/bank-account", organizerBankAccountRoutes);
 router.use("/event-partner/organizer-management/brand-page", organizerBrandPageRoutes);
 router.use("/event-partner/organizer-management/team", organizerTeamRoutes);

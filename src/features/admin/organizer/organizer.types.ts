@@ -13,6 +13,13 @@ export type GetAllOrganizersQuery = z.infer<
 >;
 
 // ==========================================
+// ORGANIZER SORT TYPE
+// ==========================================
+
+export type OrganizerSortBy =
+  GetAllOrganizersQuery["sortBy"];
+
+// ==========================================
 // CUSTOM SERVICE ERROR
 // ==========================================
 

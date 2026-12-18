@@ -625,9 +625,22 @@ export const getAllEventsService = async (
         id: true,
         title: true,
         totalCapacity: true,
+         eventDurationType: true,
 
         status: true,
 venue: {
+  select: {
+    photoUrl: true,
+  },
+},
+
+// NEW: Fetch only the first event photo
+photos: {
+  orderBy: [
+    { sortOrder: "asc" },
+    { id: "asc" },
+  ],
+  take: 1,
   select: {
     photoUrl: true,
   },
@@ -638,7 +651,6 @@ tripDetails: {
     pickupCity: true,
   },
 },
-
         dates: {
   orderBy: [
     { startDateTime: "asc" },
@@ -652,6 +664,7 @@ tripDetails: {
     timezone: true,
     status: true,
     reactivationId: true,
+    
   },
 },
       },
@@ -798,13 +811,19 @@ const selectedEventDates = new Map(
       ? calculateEventPayout(eventBookings, globalAmount).summary
       : null;
 
-    return {
-      id: event.id,
-      eventDateId: eventDate?.id ?? null,
-      title: event.title,
-      photoUrl: event.venue?.photoUrl ??null,
-       pickupCity: event.tripDetails?.pickupCity ?? null,
-      totalCapacity: event.totalCapacity,
+   return {
+  id: event.id,
+  eventDateId: eventDate?.id ?? null,
+  title: event.title,
+
+  // NEW: Photo based on event duration type
+  photoUrl:
+    event.eventDurationType === "MULTI_DAY"
+      ? (event.photos[0]?.photoUrl ?? null)
+      : (event.venue?.photoUrl ?? null),
+
+  pickupCity: event.tripDetails?.pickupCity ?? null,
+  totalCapacity: event.totalCapacity,
       // ======================================
       // NEW FINANCIAL FIELDS
       // ======================================
