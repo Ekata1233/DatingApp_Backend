@@ -6,15 +6,16 @@ export interface SaveDeviceTokenParams {
   deviceToken: string;
 }
 
-export interface CreateNotificationParams {
-  senderId: string;
+export type CreateNotificationParams = (
+  | { senderId: string; type: NotificationType }
+  | { senderId: null; type: "EVENT_PUBLISHED" }
+) & {
   receiverId: string;
-  type: NotificationType;
   title: string;
   message: string;
   data?: Record<string, any>;
   skipPush?: boolean;
-}
+};
 
 export type NotificationCategory =
   | "ALL"
@@ -52,6 +53,7 @@ export const notificationCategoryMap: Record<
   EVENTS: [
     NotificationType.EVENT_INVITE,
     NotificationType.EVENT_RESPONSE,
+    NotificationType.EVENT_PUBLISHED,
   ],
 
   MESSAGES: [

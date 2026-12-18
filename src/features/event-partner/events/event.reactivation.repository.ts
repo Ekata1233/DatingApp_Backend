@@ -6,6 +6,16 @@ import {
   GetReactivationQuery,
 } from "./event.reactivation.types";
 
+import {
+  buildReactivationStatusFilter,
+  resolveEffectiveDateStatus,
+  resolveEventDisplayStatus,
+} from "./event.status.helper";
+
+// ======================================================
+// REACTIVATION INCLUDE
+// ======================================================
+
 export const reactivationInclude = {
   event: {
     select: {
@@ -19,11 +29,15 @@ export const reactivationInclude = {
     },
   },
 
+  // PROPOSED DATES
+
   dates: {
     orderBy: {
       startDateTime: "asc",
     },
   },
+
+  // ACTUAL PUBLISHED DATES
 
   publishedDates: {
     orderBy: {
@@ -40,17 +54,20 @@ export const findOwnedReactivation = async (
   tx: Prisma.TransactionClient,
   businessId: string,
   eventId: string,
-  reactivationId: string
+  reactivationId: string,
 ) => {
   return tx.eventReactivation.findFirst({
     where: {
       id: reactivationId,
+
       eventId,
 
       event: {
         is: {
           businessDetailsId: businessId,
+
           isDeleted: false,
+
           deletedAt: null,
         },
       },
@@ -67,52 +84,158 @@ export const findOwnedReactivation = async (
 export const findAllReactivations = async (
   businessId: string,
   eventId: string,
-  query: GetReactivationQuery
+  query: GetReactivationQuery,
 ) => {
-  const { page, limit } = query;
+  const {
+    page,
+    limit,
+    status,
+    eventDateStatus,
+  } = query;
 
-  const where: Prisma.EventReactivationWhereInput = {
-    eventId,
+  // ==========================================
+  // REACTIVATION FILTERS
+  // ==========================================
+
+  const where: Prisma.EventReactivationWhereInput =
+    {
+      eventId,
+
+      event: {
+        is: {
+          businessDetailsId: businessId,
+
+          isDeleted: false,
+
+          deletedAt: null,
+        },
+      },
+
+      // COMMON REACTIVATION STATUS FILTER
+
+      ...buildReactivationStatusFilter(
+        status,
+        eventDateStatus,
+      ),
+    };
+
+  // ==========================================
+  // FETCH ITEMS AND TOTAL COUNT
+  // ==========================================
+
+  const [items, total] =
+    await prisma.$transaction([
+      prisma.eventReactivation.findMany({
+  where,
+
+  include: {
+    ...reactivationInclude,
 
     event: {
-      is: {
-        businessDetailsId: businessId,
-        isDeleted: false,
-        deletedAt: null,
+      select: {
+        ...reactivationInclude.event.select,
+
+        // SINGLE_DAY event photo
+        venue: {
+          select: {
+            photoUrl: true,
+          },
+        },
+
+        // MULTI_DAY event first photo
+        photos: {
+          orderBy: [
+            { sortOrder: "asc" },
+            { id: "asc" },
+          ],
+          take: 1,
+          select: {
+            photoUrl: true,
+          },
+        },
       },
     },
-  };
+  },
 
-  const [items, total] = await prisma.$transaction([
-    prisma.eventReactivation.findMany({
-      where,
+  orderBy: [
+    { createdAt: "desc" },
+    { id: "desc" },
+  ],
 
-      include: reactivationInclude,
+  skip: (page - 1) * limit,
 
-      orderBy: [
-        { createdAt: "desc" },
-        { id: "desc" },
-      ],
+  take: limit,
+}),
 
-      skip: (page - 1) * limit,
+      prisma.eventReactivation.count({
+        where,
+      }),
+    ]);
 
-      take: limit,
-    }),
+  // ==========================================
+  // FORMAT REACTIVATION RESPONSE
+  // ==========================================
 
-    prisma.eventReactivation.count({
-      where,
-    }),
-  ]);
+  const formattedItems = items.map(
+    (reactivation) => {
+      const eventDateStatus =
+        resolveEffectiveDateStatus(
+          reactivation.publishedDates,
+        );
+
+      const displayStatus =
+        resolveEventDisplayStatus(
+          reactivation.status,
+          reactivation.publishedDates,
+        );
+
+     const { photos, venue, ...eventDetails } =
+  reactivation.event;
+
+return {
+  ...reactivation,
+
+  event: eventDetails,
+
+  // Event photo based on duration type
+  photoUrl:
+    reactivation.event.eventDurationType === "MULTI_DAY"
+      ? (photos[0]?.photoUrl ?? null)
+      : (venue?.photoUrl ?? null),
+
+  eventDateStatus,
+
+  displayStatus,
+
+  eventDateStatuses:
+    reactivation.publishedDates.map(
+      (date) => date.status,
+    ),
+};
+    },
+  );
+
+  // ==========================================
+  // FINAL RESPONSE
+  // ==========================================
 
   return {
-    items,
+    items: formattedItems,
 
     pagination: {
       page,
+
       limit,
+
       total,
-      totalPages: Math.ceil(total / limit),
-      hasNextPage: page * limit < total,
+
+      totalPages: Math.ceil(
+        total / limit,
+      ),
+
+      hasNextPage:
+        page * limit < total,
+
       hasPreviousPage: page > 1,
     },
   };

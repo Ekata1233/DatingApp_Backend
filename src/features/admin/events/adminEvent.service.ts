@@ -4,6 +4,7 @@ import { prisma } from "../../../prisma/prismaClient";
 
 import { GetAllAdminEventsQuery, ReviewAdminEventInput } from "./adminEvent.validation";
 import { createEventRejectionAttentionService, resolveEventAttentionService } from "../../event-partner/organizer-management/organizer-attention/organizerAttention.service";
+import { buildEventStatusFilter, resolveEffectiveDateStatus, resolveEventDisplayStatus } from "../../event-partner/events/event.status.helper";
 
 export async function setAdminEventTrendingService(eventId: string, isTrending: boolean) {
   return prisma.$transaction(async (tx) => {
@@ -201,15 +202,40 @@ const adminEventListSelect = {
 export const getAllAdminEventsService = async (
   query: GetAllAdminEventsQuery
 ) => {
-  const { page, limit } = query;
+  const {
+  page,
+  limit,
+  status,
+  eventDateStatus,
+  eventDurationType,
+} = query;
 
-  const skip = (page - 1) * limit;
+const skip = (page - 1) * limit;
 
-  // No event status or organizer filter
-  const where: Prisma.EventWhereInput = {
-    isDeleted: false,
-    deletedAt: null,
-  };
+// ======================================================
+// COMMON EVENT FILTERS
+// ======================================================
+
+const where: Prisma.EventWhereInput = {
+  isDeleted: false,
+
+  deletedAt: null,
+
+  // SINGLE DAY / MULTI DAY
+
+  ...(eventDurationType
+    ? {
+        eventDurationType,
+      }
+    : {}),
+
+  // EVENT STATUS AND EVENT DATE STATUS
+
+  ...buildEventStatusFilter(
+    status,
+    eventDateStatus,
+  ),
+};
 
   const [events, total] = await prisma.$transaction([
     prisma.event.findMany({
@@ -265,12 +291,45 @@ export const getAllAdminEventsService = async (
   }
 
   // Format response
-  const items = events.map((event) => {
-    const business = event.businessDetails;
-    const primaryDate =
-      event.dates.find((date) => date.isPrimary) ??
-      event.dates[0] ??
-      null;
+const items = events.map((event) => {
+  const business = event.businessDetails;
+
+  // ==========================================
+  // RESOLVE EFFECTIVE EVENT DATE STATUS
+  // ==========================================
+
+  const effectiveDateStatus =
+    resolveEffectiveDateStatus(event.dates);
+
+  // ==========================================
+  // RESOLVE DISPLAY STATUS
+  // ==========================================
+
+  const displayStatus =
+    resolveEventDisplayStatus(
+      event.status,
+      event.dates,
+    );
+
+  // ==========================================
+  // SELECT MATCHING EVENT DATE
+  // ==========================================
+
+  const matchingDates = event.dates.filter(
+    (date) =>
+      date.status === effectiveDateStatus,
+  );
+
+  const primaryDate =
+    matchingDates.find(
+      (date) => date.isPrimary,
+    ) ??
+    matchingDates[0] ??
+    event.dates.find(
+      (date) => date.isPrimary,
+    ) ??
+    event.dates[0] ??
+    null;
 
     return {
       eventId: event.id,
@@ -423,11 +482,30 @@ export const getAllAdminEventsService = async (
 
       coupleDiscountedPrice: event.coupleDiscountedPrice,
 
-      // Status
-      status: event.status,
-      eventReactiveStatus: event.eventReactiveStatus,
-      cancelledAt: event.cancelledAt,
-      cancellationReason: event.cancellationReason,
+     
+// ======================================================
+// EVENT STATUS DETAILS
+// ======================================================
+
+status: event.status,
+
+eventDateStatus: effectiveDateStatus,
+
+displayStatus,
+
+eventDateStatuses: [
+  ...new Set(
+    event.dates.map((date) => date.status),
+  ),
+],
+
+eventReactiveStatus:
+  event.eventReactiveStatus,
+
+cancelledAt: event.cancelledAt,
+
+cancellationReason:
+  event.cancellationReason,
 
       submittedAt: event.submittedAt,
 

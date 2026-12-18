@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { notifyEventPublished } from "./event.published.notification";
 
 import {
   SaveEventInput,
@@ -29,6 +30,7 @@ import {
   payoutBookingWhere,
 } from "./payout/eventPayout.service";
 import { EventPayoutServiceError } from "./payout/eventPayout.types";
+import { buildEventStatusFilter, resolveEffectiveDateStatus, resolveEventDisplayStatus } from "./event.status.helper";
 
 // Identify event format
 const getEventFormat = (
@@ -263,11 +265,11 @@ const validateCollections = (input: SaveEventInput) => {
       throw new EventServiceError("Only one primary event date is allowed");
     }
 
-    for (const date of input.dates) {
-      if (date.startDateTime <= new Date()) {
-        throw new EventServiceError("Event start date must be in the future");
-      }
-    }
+    // for (const date of input.dates) {
+    //   if (date.startDateTime <= new Date()) {
+    //     throw new EventServiceError("Event start date must be in the future");
+    //   }
+    // }
   }
 
   if (input.experience) {
@@ -569,17 +571,12 @@ export const getAllEventsService = async (
         }
       : {}),
 
-    ...(status ? { status } : {}),
+  // COMMON EVENT STATUS FILTER
 
-    ...(eventDateStatus
-      ? {
-          dates: {
-            some: {
-              status: eventDateStatus,
-            },
-          },
-        }
-      : {}),
+...buildEventStatusFilter(
+  status,
+  eventDateStatus,
+),
 
     ...(eventReactiveStatus ? { eventReactiveStatus } : {}),
 
@@ -628,9 +625,22 @@ export const getAllEventsService = async (
         id: true,
         title: true,
         totalCapacity: true,
+         eventDurationType: true,
 
         status: true,
 venue: {
+  select: {
+    photoUrl: true,
+  },
+},
+
+// NEW: Fetch only the first event photo
+photos: {
+  orderBy: [
+    { sortOrder: "asc" },
+    { id: "asc" },
+  ],
+  take: 1,
   select: {
     photoUrl: true,
   },
@@ -641,26 +651,22 @@ tripDetails: {
     pickupCity: true,
   },
 },
-
         dates: {
-          where: eventDateStatus
-            ? {
-                status: eventDateStatus,
-              }
-            : {},
+  orderBy: [
+    { startDateTime: "asc" },
+    { id: "asc" },
+  ],
 
-          orderBy: [{ startDateTime: "asc" }, { id: "asc" }],
-
-          take: 1,
-
-          select: {
-            id: true,
-            startDateTime: true,
-            endDateTime: true,
-            timezone: true,
-            status: true,
-          },
-        },
+  select: {
+    id: true,
+    startDateTime: true,
+    endDateTime: true,
+    timezone: true,
+    status: true,
+    reactivationId: true,
+    
+  },
+},
       },
     }),
 
@@ -668,7 +674,32 @@ tripDetails: {
       where,
     }),
   ]);
+// ==========================================
+// SELECT EFFECTIVE EVENT DATE
+// ==========================================
 
+const selectedEventDates = new Map(
+  events.map((event) => {
+    const effectiveDateStatus =
+      resolveEffectiveDateStatus(
+        event.dates,
+      );
+
+    const selectedDate =
+      event.dates.find(
+        (date) =>
+          date.status ===
+          effectiveDateStatus,
+      ) ??
+      event.dates[0] ??
+      null;
+
+    return [
+      event.id,
+      selectedDate,
+    ] as const;
+  }),
+);
   // ==========================================
   // 3. FETCH GLOBAL PAYOUT CONFIGURATION
   // ==========================================
@@ -686,9 +717,16 @@ tripDetails: {
   // 4. COLLECT EVENT DATE IDS
   // ==========================================
 
-  const eventDateIds = events.flatMap((event) =>
-    event.dates.map((date) => date.id),
-  );
+  const eventDateIds = events.flatMap(
+  (event) => {
+    const selectedDate =
+      selectedEventDates.get(event.id);
+
+    return selectedDate
+      ? [selectedDate.id]
+      : [];
+  },
+);
 
   // ==========================================
   // 5. FETCH ALL ELIGIBLE BOOKINGS
@@ -736,9 +774,24 @@ tripDetails: {
   // 7. FORMAT API RESPONSE
   // ==========================================
 
-  const items = events.map((event) => {
-    const eventDate = event.dates[0];
-    const timezone = eventDate?.timezone || "Asia/Kolkata";
+ const items = events.map((event) => {
+  const eventDate =
+    selectedEventDates.get(event.id) ??
+    null;
+
+  const effectiveDateStatus =
+    resolveEffectiveDateStatus(
+      event.dates,
+    );
+
+  const displayStatus =
+    resolveEventDisplayStatus(
+      event.status,
+      event.dates,
+    );
+
+  const timezone =
+    eventDate?.timezone || "Asia/Kolkata";
     const startDateTime = eventDate?.startDateTime ?? null;
     const endDateTime = eventDate?.endDateTime ?? null;
 
@@ -758,13 +811,19 @@ tripDetails: {
       ? calculateEventPayout(eventBookings, globalAmount).summary
       : null;
 
-    return {
-      id: event.id,
-      eventDateId: eventDate?.id ?? null,
-      title: event.title,
-      photoUrl: event.venue?.photoUrl ??null,
-       pickupCity: event.tripDetails?.pickupCity ?? null,
-      totalCapacity: event.totalCapacity,
+   return {
+  id: event.id,
+  eventDateId: eventDate?.id ?? null,
+  title: event.title,
+
+  // NEW: Photo based on event duration type
+  photoUrl:
+    event.eventDurationType === "MULTI_DAY"
+      ? (event.photos[0]?.photoUrl ?? null)
+      : (event.venue?.photoUrl ?? null),
+
+  pickupCity: event.tripDetails?.pickupCity ?? null,
+  totalCapacity: event.totalCapacity,
       // ======================================
       // NEW FINANCIAL FIELDS
       // ======================================
@@ -774,8 +833,23 @@ tripDetails: {
       // ======================================
       // EVENT STATUS
       // ======================================
-      status: event.status,
-      eventDateStatus: eventDate?.status ?? null,
+     // ORIGINAL DATABASE STATUS
+
+status: event.status,
+
+// EFFECTIVE EVENT DATE STATUS
+
+eventDateStatus: effectiveDateStatus,
+
+// FINAL DASHBOARD DISPLAY STATUS
+
+displayStatus,
+
+// ALL EVENT DATE STATUSES
+
+eventDateStatuses: event.dates.map(
+  (date) => date.status,
+),
       // ======================================
       // ORIGINAL DATE AND TIME
       // ======================================
@@ -1077,7 +1151,7 @@ export const publishEventService = async (
   businessId: string,
   eventId: string,
 ) => {
-  return prisma.$transaction(
+  const { visibility, ...publishedEvent } = await prisma.$transaction(
     async (tx) => {
       // STEP 1 - Find event and verify organizer ownership
       const existingEvent = await tx.event.findFirst({
@@ -1185,6 +1259,7 @@ export const publishEventService = async (
 
         select: {
           id: true,
+          visibility: true,
           title: true,
           eventDurationType: true,
           tripType: true,
@@ -1208,6 +1283,11 @@ export const publishEventService = async (
       timeout: 30000,
     },
   );
+
+  notifyEventPublished(publishedEvent.id, publishedEvent.title, visibility, businessId).catch((error) => {
+    console.error("Failed to send event publication notifications", eventId, error);
+  });
+  return publishedEvent;
 };
 
 // ======================================================

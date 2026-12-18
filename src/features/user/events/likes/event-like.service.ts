@@ -13,12 +13,27 @@ async function getEventScope(userId: string, now: Date) {
 
   const eventWhere = {
     status: "PUBLISHED",
-    visibility,
-    isDeleted: false,
+visibility: {
+  in:
+    visibility === "VIP_AND_VIP_ELITE"
+      ? ["FREE_AND_PREMIUM", "VIP_AND_VIP_ELITE"]
+      : ["FREE_AND_PREMIUM"],
+},    isDeleted: false,
     deletedAt: null,
     dates: { some: dateWhere },
   } satisfies Prisma.EventWhereInput;
 
+  console.log("[EVENT SCOPE] Current Time:", now.toISOString());
+
+console.log(
+  "[EVENT SCOPE] Visibility:",
+  JSON.stringify(visibility, null, 2),
+);
+
+console.log(
+  "[EVENT SCOPE] Event Where:",
+  JSON.stringify(eventWhere, null, 2),
+);
   return { eventWhere, dateWhere };
 }
 
@@ -33,8 +48,34 @@ export async function likeEvent(userId: string, eventId: string) {
       if (!event) return null;
 
       await tx.eventLike.createMany({ data: { eventId, userId }, skipDuplicates: true });
+      const debugEvent = await prisma.event.findUnique({
+  where: {
+    id: eventId,
+  },
+  select: {
+    id: true,
+    title: true,
+    status: true,
+    visibility: true,
+    dates: {
+      select: {
+        id: true,
+        status: true,
+        startDateTime: true,
+        endDateTime: true,
+        reactivationId: true,
+      },
+    },
+  },
+});
+
+console.log(
+  "[LIKE EVENT] Event Details:",
+  JSON.stringify(debugEvent, null, 2),
+);
       return { eventId, isLiked: true };
     });
+    
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003") {
       return null;

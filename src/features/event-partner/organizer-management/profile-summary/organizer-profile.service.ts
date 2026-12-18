@@ -1,3 +1,4 @@
+import { getBookedSeatsByDate, getSeatCapacity } from "../../events/event.details.helper";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../../../prisma/prismaClient";
 
@@ -206,11 +207,8 @@ const reviewFilter: Prisma.BusinessReviewWhereInput = {
         // Ticket inventory for this date
 
         ticketInventories: {
-          where: {
-            isActive: true,
-          },
-
           select: {
+            isActive: true,
             ticketType: true,
             totalCapacity: true,
             reservedQuantity: true,
@@ -236,6 +234,10 @@ const reviewFilter: Prisma.BusinessReviewWhereInput = {
 
             priceType: true,
             totalCapacity: true,
+            menCapacity: true,
+            womenCapacity: true,
+            otherCapacity: true,
+            coupleCapacity: true,
 
             isTrending: true,
             waitlistEnabled: true,
@@ -487,32 +489,25 @@ const reviewFilter: Prisma.BusinessReviewWhereInput = {
   // 5. FORMAT UPCOMING TRIPS
   // ==========================================
 
+  const bookedSeats = await getBookedSeatsByDate(upcomingTripDates.map(date => date.id));
+
   const upcomingTrips = upcomingTripDates.map(
     (date) => {
       const event = date.event;
 
       const trip = event.tripDetails;
 
-      const inventories = date.ticketInventories;
+      const inventories = date.ticketInventories.filter(item => item.isActive);
 
       // --------------------------------------
       // CAPACITY AND AVAILABLE SPOTS
       // --------------------------------------
 
-      const totalCapacity =
-        date.totalGuestCapacity ??
-        event.totalCapacity ??
-        (
-          inventories.length
-            ? inventories.reduce(
-                (total, item) =>
-                  total +
-                  item.totalCapacity *
-                    item.guestsPerTicket,
-                0,
-              )
-            : null
-        );
+      const { totalCapacity, ticketCapacities } = getSeatCapacity(
+        event, date, date.ticketInventories,
+      );
+      const totalBookedSeats = bookedSeats.get(date.id) ?? 0;
+      const totalRemainingSeats = Math.max(totalCapacity - totalBookedSeats, 0);
 
       const bookedTickets = inventories.length
         ? inventories.reduce(
@@ -522,15 +517,7 @@ const reviewFilter: Prisma.BusinessReviewWhereInput = {
           )
         : null;
 
-      const bookedGuests = inventories.length
-        ? inventories.reduce(
-            (total, item) =>
-              total +
-              item.bookedQuantity *
-                item.guestsPerTicket,
-            0,
-          )
-        : null;
+      const bookedGuests = totalBookedSeats;
 
       const reservedGuests = inventories.length
         ? inventories.reduce(
@@ -556,21 +543,10 @@ const reviewFilter: Prisma.BusinessReviewWhereInput = {
           0,
         );
 
-      const availableSpots =
-        inventories.length === 0
-          ? null
-          : totalCapacity === null
-            ? inventoryAvailableGuests
-            : Math.min(
-                inventoryAvailableGuests,
-
-                Math.max(
-                  0,
-                  totalCapacity -
-                    (bookedGuests ?? 0) -
-                    (reservedGuests ?? 0),
-                ),
-              );
+      const unreservedSeats = Math.max(totalRemainingSeats - (reservedGuests ?? 0), 0);
+      const availableSpots = date.ticketInventories.length
+        ? Math.min(inventoryAvailableGuests, unreservedSeats)
+        : unreservedSeats;
 
       const isSoldOut = availableSpots === 0;
 
@@ -586,7 +562,7 @@ const reviewFilter: Prisma.BusinessReviewWhereInput = {
         );
 
       // --------------------------------------
-      // EVENT PRICING FALLBACK
+      // EVENT PRICING
       // --------------------------------------
 
       const eventPricing =
@@ -646,71 +622,34 @@ const reviewFilter: Prisma.BusinessReviewWhereInput = {
               },
             ];
 
-      // Prefer actual date-specific inventory
-      // pricing over the event's default pricing.
+      // Prefer checkout prices, falling back to inventory for unconfigured types.
+      const options = eventPricing.flatMap(item => {
+        const config = ticketCapacities.find(c => c.ticketType === item.ticketType);
+        const inventory = inventories.find(i => i.ticketType === item.ticketType);
+        if (!config || (!config.isAllowed && !inventory) || config.capacity <= 0) return [];
 
-      const availableInventories =
-        inventories.filter(
-          (item) =>
-            item.totalCapacity -
-              item.bookedQuantity -
-              item.reservedQuantity >
-            0,
-        );
+        const source = item.basePrice == null ? inventory : item;
+        if (source?.basePrice == null) return [];
+        // An empty inventory price must not undercut a configured event price.
+        if (item.basePrice == null && source.basePrice.isZero()) return [];
+        const original = source.basePrice;
+        const percentage = new Prisma.Decimal(source.discountPercentage ?? 0);
+        const price = (source.sellingPrice ?? original.minus(original.mul(percentage).div(100)))
+          .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+        const available = !inventory ||
+          inventory.totalCapacity > inventory.bookedQuantity + inventory.reservedQuantity;
 
-      const pricingSource =
-        availableInventories.length > 0
-          ? availableInventories
-          : inventories.length > 0
-            ? inventories
-            : eventPricing;
-
-      const pricingOptions = pricingSource
-        .filter(
-          (item) =>
-            item.basePrice != null &&
-            Number(item.basePrice) >= 0,
-        )
-
-        .map((item) => {
-          const originalPrice = Number(
-            item.basePrice,
-          );
-
-          const discountPercentage = Number(
-            item.discountPercentage ?? 0,
-          );
-
-          const discountedPrice =
-            item.sellingPrice != null
-              ? Number(item.sellingPrice)
-              : Number(
-                  (
-                    originalPrice *
-                    (
-                      1 -
-                      discountPercentage / 100
-                    )
-                  ).toFixed(2),
-                );
-
-          return {
-            ticketType: item.ticketType,
-
-            originalPrice,
-            discountedPrice,
-            discountPercentage,
-          };
-        })
-
-        .sort(
-          (a, b) =>
-            a.discountedPrice -
-            b.discountedPrice,
-        );
-
-      const startingPrice =
-        pricingOptions[0] ?? null;
+        return [{
+          ticketType: item.ticketType,
+          originalPrice: original.toNumber(),
+          discountedPrice: price.toNumber(),
+          discountPercentage: percentage.toNumber(),
+          available,
+        }];
+      });
+      const startingPrice = options.sort((a, b) =>
+        Number(b.available) - Number(a.available) || a.discountedPrice - b.discountedPrice
+      )[0];
 
       // --------------------------------------
       // TRIP DURATION
@@ -816,6 +755,8 @@ const reviewFilter: Prisma.BusinessReviewWhereInput = {
 
         availability: {
           totalCapacity,
+          totalRemainingSeats,
+          totalBookedSeats,
 
           bookedTickets,
           bookedGuests,
@@ -830,9 +771,7 @@ const reviewFilter: Prisma.BusinessReviewWhereInput = {
             event.waitlistEnabled,
 
           badge:
-            availableSpots === null
-              ? null
-              : availableSpots === 0
+            availableSpots === 0
                 ? "Sold out"
                 : availableSpots <= 10
                   ? `🔥 ${availableSpots} spots left`
@@ -1014,7 +953,7 @@ const reviewFilter: Prisma.BusinessReviewWhereInput = {
 
       instagramUrl: business.instagramUrl,
 
-      website: business.website,
+      website: "https://welvors.com/",
     },
 
     actions: {

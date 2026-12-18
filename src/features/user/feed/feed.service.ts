@@ -132,18 +132,6 @@ const ALL_INTEREST_VALUES = [
   "PREFER_NOT_TO_SAY",
   "EVERYONE",
 ];
-const ALL_ORIENTATIONS = [
-  "STRAIGHT",
-  "GAY",
-  "LESBIAN",
-  "BISEXUAL",
-  "PANSEXUAL",
-  "DEMISEXUAL",
-  "QUEER",
-  "ASEXUAL",
-  "AROMATIC",
-  "NOT_LISTED",
-];
 
 const NEW_USER_BOOST_HOURS = 48;
 const DEFAULT_PAGE_LIMIT = 25;
@@ -185,7 +173,7 @@ export const getFeedService = async ({
 }: FeedParams) => {
   const requestedLimit = limit ?? DEFAULT_PAGE_LIMIT;
 
-  const decodedCursor = decodeCursor(cursor as string | undefined);
+  let decodedCursor = decodeCursor(cursor as string | undefined);
 
   const now = new Date();
 
@@ -280,7 +268,6 @@ export const getFeedService = async ({
       SELECT 1;
     `;
 
-
   // ========================================================
   // LOAD CURRENT USER
   // ========================================================
@@ -288,7 +275,6 @@ export const getFeedService = async ({
   const start1 = performance.now();
 
   const [currentUser] = await Promise.all([currentUserPromise()]);
-
 
   if (!currentUser || !currentUser.profile) {
     throw new Error("User profile not found");
@@ -409,7 +395,6 @@ export const getFeedService = async ({
   const isVipDiscoveryPool =
     activePackageName === "VIP" || activePackageName === "VIP_ELITE";
 
-
   // ==========================================
   // PACKAGE BASED DAILY LIMIT
   // ==========================================
@@ -442,8 +427,6 @@ export const getFeedService = async ({
     ? Math.max(dailyProfileLimit + FREE_LOCKED_PROFILE_COUNT, 1)
     : Math.max(1, Math.min(requestedLimit, dailyProfileLimit));
 
-
-
   // ==========================================
   // TODAY'S DATE (INDIA TIMEZONE)
   // ==========================================
@@ -462,7 +445,6 @@ export const getFeedService = async ({
   // PostgreSQL @db.Date compatible
   const viewDate = new Date(`${year}-${month}-${day}T00:00:00.000Z`);
 
-
   // ==========================================
   // FETCH TODAY'S DAILY FEED VIEWS
   // ==========================================
@@ -477,7 +459,6 @@ export const getFeedService = async ({
     },
   });
 
-
   // ==========================================
   // UNIQUE PROFILES VIEWED TODAY
   // ==========================================
@@ -486,13 +467,52 @@ export const getFeedService = async ({
 
   const seenToday = seenTodayIds.size;
 
-
   // ==========================================
   // REMAINING DAILY PROFILE LIMIT
   // ==========================================
 
   const remainingToday = Math.max(dailyProfileLimit - seenToday, 0);
+  // ========================================================
+  // FREE USER DAILY LIMIT BOUNDARY
+  // ========================================================
 
+  const isDailyLimitReached = remainingToday === 0;
+
+  const shouldRetainLastProfile =
+    isFreeUser && isDailyLimitReached && seenToday > 0;
+
+  // ========================================================
+  // RESET CURSOR FOR DAILY LIMIT BOUNDARY
+  // ========================================================
+
+  if (shouldRetainLastProfile) {
+    decodedCursor = null;
+  }
+
+  // ========================================================
+  // GET LAST SWIPED PROFILE OF TODAY
+  // ========================================================
+
+  let lastSwipedProfileId: string | null = null;
+
+  if (shouldRetainLastProfile) {
+    const lastDailyView = await prisma.userDailyFeedView.findFirst({
+      where: {
+        userId,
+        viewDate,
+      },
+
+      orderBy: {
+        createdAt: "desc",
+      },
+
+      select: {
+        targetUserId: true,
+      },
+    });
+
+    lastSwipedProfileId = lastDailyView?.targetUserId ?? null;
+  }
 
   // ========================================================
   // BASIC USER PREFERENCES
@@ -563,8 +583,6 @@ export const getFeedService = async ({
     myLongitude <= 180 &&
     !(myLatitude === 0 && myLongitude === 0);
 
-
-
   // ========================================================
   // PRECOMPUTE MATCH FILTERS
   // ========================================================
@@ -611,8 +629,6 @@ export const getFeedService = async ({
   // Keep existing orientation restriction when no external
   // interestedIn filter is provided.
   const shouldApplyOnboardingOrientation = !externalInterest;
-
- 
 
   // ========================================================
   // VIP FILTER: AMBITION
@@ -699,8 +715,6 @@ export const getFeedService = async ({
     });
 
     familyIncomeIds = matchingIncomeRanges.map((income) => income.id);
-
-   
   }
 
   // ========================================================
@@ -736,7 +750,6 @@ export const getFeedService = async ({
         where: {},
       };
 
-
   const userFilters = Object.fromEntries(
     Object.entries(filterQuery.where || {}).filter(
       ([key]) => key !== "profile",
@@ -753,7 +766,6 @@ export const getFeedService = async ({
     !!filters?.location?.city ||
     !!filters?.location?.state ||
     !!filters?.location?.country;
-
 
   // ========================================================
   // RESOLVE MANUAL LOCATION → LAT/LNG
@@ -818,8 +830,6 @@ export const getFeedService = async ({
 
       longitude: Number(location.longitude),
     };
-
-  
   }
 
   // ========================================================
@@ -874,8 +884,6 @@ export const getFeedService = async ({
       familyIncomeIds,
     });
   }
-
-
 
   const fallbackUserFilters = Object.fromEntries(
     Object.entries(fallbackFilterQuery.where || {}).filter(
@@ -1002,6 +1010,295 @@ AND (
        }
       `;
 
+      // ========================================================
+// DEBUG NEXT PROFILE AVAILABILITY
+// ========================================================
+
+if (shouldRetainLastProfile) {
+  const debugCandidates = await prisma.$queryRaw<
+    {
+      total_active: number;
+      unswiped: number;
+      gender_matched: number;
+      eligible_candidates: number;
+    }[]
+  >`
+    SELECT
+      (
+        SELECT COUNT(*)::int
+        FROM users u
+        JOIN user_profiles p
+          ON p.user_id = u.id
+        WHERE u.deleted_at IS NULL
+          AND u.account_status = 'ACTIVE'::"AccountStatus"
+          AND u.onboarding_completed = TRUE
+          AND u.id <> ${userId}::uuid
+      ) AS total_active,
+
+      (
+        SELECT COUNT(*)::int
+        FROM users u
+        JOIN user_profiles p
+          ON p.user_id = u.id
+        WHERE u.deleted_at IS NULL
+          AND u.account_status = 'ACTIVE'::"AccountStatus"
+          AND u.onboarding_completed = TRUE
+          AND u.id <> ${userId}::uuid
+
+          AND NOT EXISTS (
+            SELECT 1
+            FROM swipes s
+            WHERE s."swiperId" = ${userId}::uuid
+              AND s."targetUserId" = u.id
+          )
+      ) AS unswiped,
+
+      (
+        SELECT COUNT(*)::int
+        FROM users u
+        JOIN user_profiles p
+          ON p.user_id = u.id
+        WHERE u.deleted_at IS NULL
+          AND u.account_status = 'ACTIVE'::"AccountStatus"
+          AND u.onboarding_completed = TRUE
+          AND u.id <> ${userId}::uuid
+
+          AND NOT EXISTS (
+            SELECT 1
+            FROM swipes s
+            WHERE s."swiperId" = ${userId}::uuid
+              AND s."targetUserId" = u.id
+          )
+
+          AND u.gender::text = ANY(
+            ARRAY[
+              ${Prisma.join(genderFilter)}
+            ]::text[]
+          )
+      ) AS gender_matched,
+
+      (
+        SELECT COUNT(*)::int
+        FROM users u
+        JOIN user_profiles p
+          ON p.user_id = u.id
+        WHERE ${matchConditions}
+      ) AS eligible_candidates;
+  `;
+
+  console.log(
+    "[FEED CANDIDATE DEBUG]",
+    debugCandidates[0],
+  );
+
+  console.log("[FEED PREFERENCES DEBUG]", {
+    myGender,
+    myInterest,
+    myOrientation,
+    genderFilter,
+    interestedInFilter,
+    orientationGenderOptions,
+    shouldApplyOnboardingOrientation,
+    isVipDiscoveryPool,
+    fallbackUserFilters,
+    fallbackProfileFilters,
+  });
+}
+
+
+// ========================================================
+// DEBUG INDIVIDUAL MATCH CONDITIONS
+// ========================================================
+
+if (shouldRetainLastProfile) {
+  const candidateDebug = await prisma.$queryRaw<
+    {
+      id: string;
+      gender: string;
+      interested_in: string | null;
+      orientation: string | null;
+      package_allowed: boolean;
+      interest_matched: boolean;
+      orientation_matched: boolean;
+      has_conversation: boolean;
+      is_blocked: boolean;
+    }[]
+  >`
+    SELECT
+      u.id,
+
+      u.gender::text AS gender,
+
+      p.interested_in::text AS interested_in,
+
+      u.gender_option::text AS orientation,
+
+      -- PACKAGE CHECK
+      (
+        CASE
+          WHEN ${isVipDiscoveryPool}::boolean THEN
+            EXISTS (
+              SELECT 1
+              FROM user_packages up
+              INNER JOIN package pkg
+                ON pkg.id = up."packageId"
+              WHERE up.user_id = u.id
+                AND up.status = 'ACTIVE'::"PackageStatus"
+                AND up."startDate" <= ${now}
+                AND (
+                  up."endDate" IS NULL
+                  OR up."endDate" > ${now}
+                )
+                AND pkg.name IN (
+                  'VIP'::"PackageType",
+                  'VIP_ELITE'::"PackageType"
+                )
+            )
+          ELSE
+            NOT EXISTS (
+              SELECT 1
+              FROM user_packages up
+              INNER JOIN package pkg
+                ON pkg.id = up."packageId"
+              WHERE up.user_id = u.id
+                AND up.status = 'ACTIVE'::"PackageStatus"
+                AND up."startDate" <= ${now}
+                AND (
+                  up."endDate" IS NULL
+                  OR up."endDate" > ${now}
+                )
+                AND pkg.name IN (
+                  'VIP'::"PackageType",
+                  'VIP_ELITE'::"PackageType"
+                )
+            )
+        END
+      ) AS package_allowed,
+
+      -- INTEREST CHECK
+      COALESCE(
+        p.interested_in::text = ANY(
+          ARRAY[
+            ${Prisma.join(interestedInFilter)}
+          ]::text[]
+        ),
+        FALSE
+      ) AS interest_matched,
+
+      -- ORIENTATION CHECK
+      ${
+        shouldApplyOnboardingOrientation &&
+        orientationGenderOptions.length > 0
+          ? Prisma.sql`
+            COALESCE(
+              u.gender_option::text = ANY(
+                ARRAY[
+                  ${Prisma.join(orientationGenderOptions)}
+                ]::text[]
+              ),
+              FALSE
+            )
+          `
+          : Prisma.sql`TRUE`
+      } AS orientation_matched,
+
+      -- CONVERSATION CHECK
+      EXISTS (
+        SELECT 1
+        FROM "ConversationParticipant" cp_me
+
+        INNER JOIN "ConversationParticipant" cp_other
+          ON cp_other."conversationId" =
+             cp_me."conversationId"
+
+        WHERE cp_me."userId" = ${userId}::uuid
+          AND cp_other."userId" = u.id
+      ) AS has_conversation,
+
+      -- BLOCK CHECK
+      EXISTS (
+        SELECT 1
+        FROM "UserBlock" b
+        WHERE (
+          b."blockerId"::uuid = ${userId}::uuid
+          AND b."blockedId"::uuid = u.id
+        )
+        OR (
+          b."blockedId"::uuid = ${userId}::uuid
+          AND b."blockerId"::uuid = u.id
+        )
+      ) AS is_blocked
+
+    FROM users u
+
+    INNER JOIN user_profiles p
+      ON p.user_id = u.id
+
+    WHERE u.deleted_at IS NULL
+
+      AND u.account_status = 'ACTIVE'::"AccountStatus"
+
+      AND u.onboarding_completed = TRUE
+
+      AND u.id <> ${userId}::uuid
+
+      AND u.gender::text = ANY(
+        ARRAY[
+          ${Prisma.join(genderFilter)}
+        ]::text[]
+      )
+
+      AND NOT EXISTS (
+        SELECT 1
+        FROM swipes s
+        WHERE s."swiperId" = ${userId}::uuid
+          AND s."targetUserId" = u.id
+      );
+  `;
+
+  // ======================================================
+  // INDIVIDUAL FILTER RESULTS
+  // ======================================================
+
+  console.table(candidateDebug);
+
+  // ======================================================
+  // FILTER SUMMARY
+  // ======================================================
+
+  console.log("[FEED FILTER SUMMARY]", {
+    totalCandidates: candidateDebug.length,
+
+    packageRejected: candidateDebug.filter(
+      (user) => !user.package_allowed,
+    ).length,
+
+    interestRejected: candidateDebug.filter(
+      (user) => !user.interest_matched,
+    ).length,
+
+    orientationRejected: candidateDebug.filter(
+      (user) => !user.orientation_matched,
+    ).length,
+
+    conversationRejected: candidateDebug.filter(
+      (user) => user.has_conversation,
+    ).length,
+
+    blockedRejected: candidateDebug.filter(
+      (user) => user.is_blocked,
+    ).length,
+
+    fullyEligible: candidateDebug.filter(
+      (user) =>
+        user.package_allowed &&
+        user.interest_matched &&
+        user.orientation_matched &&
+        !user.has_conversation &&
+        !user.is_blocked,
+    ).length,
+  });
+}
   // ========================================================
   // REUSABLE SELECT
   // ========================================================
@@ -1112,6 +1409,56 @@ AND (
   };
 
   // ========================================================
+  // RETAIN LAST SWIPED PROFILE
+  // ========================================================
+
+  const retainedProfile =
+    shouldRetainLastProfile && lastSwipedProfileId
+      ? await prisma.user.findFirst({
+          where: {
+            id: lastSwipedProfileId,
+
+            account_status: "ACTIVE",
+
+            deleted_at: null,
+
+            onboarding_completed: true,
+          },
+
+          select: userSelect,
+        })
+      : null;
+
+  // ========================================================
+  // CHECK RETAINED PROFILE BLOCK STATUS
+  // ========================================================
+
+  let canDisplayRetainedProfile = !!retainedProfile;
+
+  if (retainedProfile) {
+    const blockedUsers = await prisma.$queryRaw<{ blocked: boolean }[]>`
+    SELECT EXISTS (
+      SELECT 1
+      FROM "UserBlock" b
+      WHERE
+        (
+          b."blockerId"::uuid = ${userId}::uuid
+          AND
+          b."blockedId"::uuid = ${retainedProfile.id}::uuid
+        )
+        OR
+        (
+          b."blockedId"::uuid = ${userId}::uuid
+          AND
+          b."blockerId"::uuid = ${retainedProfile.id}::uuid
+        )
+    ) AS blocked
+  `;
+
+    canDisplayRetainedProfile = !blockedUsers[0]?.blocked;
+  }
+
+  // ========================================================
   // PAGINATION VARIABLES
   // ========================================================
 
@@ -1151,8 +1498,6 @@ AND (
     // ======================================================
 
     if (hasManualLocationFilter && manualLocation) {
-     
-
       // ------------------------------------------------------
       // SEARCH POINT
       // ------------------------------------------------------
@@ -1240,8 +1585,6 @@ AND (
         LIMIT ${batchSize};
       `;
 
-       
-
         if (rows.length === 0) {
           break;
         }
@@ -1300,8 +1643,6 @@ AND (
 
           select: userSelect,
         });
-
-      
 
         // ----------------------------------------------------
         // PRESERVE SQL DISTANCE ORDER
@@ -1364,7 +1705,6 @@ AND (
     // DISTANCE / LAT / LNG
     // ======================================================
     else if (validCurrentUserCoordinates) {
-
       const me = Prisma.sql`
             ST_SetSRID(
               ST_MakePoint(
@@ -1446,8 +1786,6 @@ AND (
               LIMIT ${batchSize};
             `;
 
-       
-
         if (rows.length === 0) {
           break;
         }
@@ -1480,8 +1818,6 @@ AND (
 
           select: userSelect,
         });
-
-      
 
         const byId = new Map(hydrated.map((user) => [user.id, user]));
 
@@ -1538,7 +1874,6 @@ AND (
        *
        * Directly go to fallback.
        */
-
     }
   }
 
@@ -1567,7 +1902,6 @@ AND (
 
   if (collected.length === 0 && !hasManualLocationFilter) {
     locationFallbackUsed = true;
-
 
     /**
      * If we already returned
@@ -1664,8 +1998,6 @@ AND (
             LIMIT ${batchSize};
           `;
 
-    
-
       if (rows.length === 0) {
         break;
       }
@@ -1705,8 +2037,6 @@ AND (
 
         select: userSelect,
       });
-
-    
 
       const byId = new Map(hydrated.map((user) => [user.id, user]));
 
@@ -1757,34 +2087,8 @@ AND (
   }
 
   // ========================================================
-  // STILL NO USERS
+  // PAGE
   // ========================================================
-
-  if (collected.length === 0) {
-    return {
-      users: [],
-      nextCursor: null,
-      locationFallbackUsed,
-
-      dailyLimit: {
-        plan: activePackageName,
-        limit: dailyProfileLimit,
-        seen: seenToday,
-        remaining: remainingToday,
-        resetAt: new Date(
-          viewDate.getTime() + 24 * 60 * 60 * 1000 - 330 * 60 * 1000,
-        ).toISOString(),
-      },
-
-      upgradeGate: {
-        show: false,
-        lockedCount: 0,
-        title: null,
-        subtitle: null,
-        lockedProfiles: [],
-      },
-    };
-  }
 
   // ========================================================
   // PAGE
@@ -1792,6 +2096,24 @@ AND (
 
   const page = collected.slice(0, pageLimit);
 
+  // ========================================================
+  // RETAINED PROFILE FOR ENRICHMENT
+  // ========================================================
+
+  const retainedUser =
+    retainedProfile && canDisplayRetainedProfile ? retainedProfile : null;
+
+  // ========================================================
+  // COMBINE NORMAL AND RETAINED PROFILES
+  // ========================================================
+
+  const profilesToEnrich = [
+    ...page,
+
+    ...(retainedUser && !page.some((user) => user.id === retainedUser.id)
+      ? [retainedUser]
+      : []),
+  ];
   // ========================================================
   // ENSURE DISTANCE FOR FINAL PAGE USERS
   // ========================================================
@@ -1801,7 +2123,7 @@ AND (
     myLatitude !== null &&
     myLongitude !== null
   ) {
-    for (const user of page) {
+    for (const user of profilesToEnrich) {
       // Distance already calculated by PostGIS.
       if (meterById.has(user.id)) {
         continue;
@@ -1865,8 +2187,11 @@ AND (
     nextCursor = encodeCursor(filledCursor);
   }
 
-  const candidateIds = page.map((user) => user.id);
+  // ========================================================
+  // CANDIDATE IDS FOR BATCH ENRICHMENT
+  // ========================================================
 
+  const candidateIds = [...new Set(profilesToEnrich.map((user) => user.id))];
   // ========================================================
   // BOOSTS
   // ========================================================
@@ -1914,7 +2239,6 @@ AND (
     },
   });
 
-
   // ========================================================
   // CREATE ACTIVE BOOST MAP
   // ========================================================
@@ -1937,9 +2261,9 @@ AND (
 
   const presenceStart = performance.now();
 
-  const presenceMap = await getUsersPresence(candidateIds);
-
-
+  const presenceMap = candidateIds.length
+    ? await getUsersPresence(candidateIds)
+    : ({} as Awaited<ReturnType<typeof getUsersPresence>>);
   // ========================================================
   // COMPATIBILITY SCORE
   // ========================================================
@@ -1976,10 +2300,9 @@ AND (
 
   const matchScoreStart = performance.now();
 
-  const compatibilityMap = await getMatchScoresForUsers(userId, candidateIds);
-
-
-
+  const compatibilityMap = candidateIds.length
+    ? await getMatchScoresForUsers(userId, candidateIds)
+    : new Map();
   // ========================================================
   // ENRICH USERS
   // ========================================================
@@ -1988,7 +2311,7 @@ AND (
 
   const boostWindow = NEW_USER_BOOST_HOURS * 60 * 60 * 1000;
 
-  const enriched = page.map((user) => {
+  const enrichedProfiles = profilesToEnrich.map((user) => {
     const presence = presenceMap[user.id];
 
     const meters = meterById.get(user.id);
@@ -1998,14 +2321,14 @@ AND (
     const canShowActivity =
       currentUser.show_activity === true && user.show_activity === true;
 
-   const activityTag =
-  canShowActivity && user.activity_status
-    ? ACTIVITY_TAGS[user.activity_status as ActivityStatus]
-    : null;
+    const activityTag =
+      canShowActivity && user.activity_status
+        ? ACTIVITY_TAGS[user.activity_status as ActivityStatus]
+        : null;
 
-const activity: FeedActivity = activityTag
-  ? `${activityTag.icon} ${activityTag.label}`
-  : null;
+    const activity: FeedActivity = activityTag
+      ? `${activityTag.icon} ${activityTag.label}`
+      : null;
 
     const matchScore = compat?.percentage ?? 0;
 
@@ -2134,6 +2457,42 @@ const activity: FeedActivity = activityTag
   });
 
   // ========================================================
+  // SEPARATE RETAINED PROFILE FROM NORMAL FEED
+  // ========================================================
+
+  const enrichedRetainedProfile = retainedUser
+    ? (enrichedProfiles.find((user) => user.id === retainedUser.id) ?? null)
+    : null;
+
+  // ========================================================
+  // LAST SWIPED PROFILE - COMPLETE DETAILS
+  // ========================================================
+
+  const lastProfile = enrichedRetainedProfile
+    ? {
+        ...enrichedRetainedProfile,
+
+        displayOnly: true,
+
+        alreadySwiped: true,
+
+        canSwipe: false,
+
+        locked: false,
+      }
+    : null;
+
+  // ========================================================
+  // NORMAL FEED PROFILES
+  // ========================================================
+
+  const pageUserIds = new Set(page.map((user) => user.id));
+
+  const enriched = enrichedProfiles.filter(
+    (user) => pageUserIds.has(user.id) && user.id !== retainedUser?.id,
+  );
+
+  // ========================================================
   // SORT RETURNED PAGE
   // ========================================================
 
@@ -2213,6 +2572,101 @@ const activity: FeedActivity = activityTag
     : [];
 
   // ========================================================
+  // NEXT LOCKED PROFILE - COMPLETE DETAILS
+  // ========================================================
+
+  const nextLockedUser =
+    isFreeUser && lockedUsers.length > 0 ? lockedUsers[0] : null;
+
+  const nextLockedProfile = nextLockedUser
+    ? {
+        ...nextLockedUser,
+
+        displayOnly: true,
+
+        alreadySwiped: false,
+
+        canSwipe: false,
+
+        locked: true,
+      }
+    : null;
+
+    // ========================================================
+// LAST ALLOWED PROFILE CHECK
+// ========================================================
+
+const isLastAllowedProfile =
+  isFreeUser &&
+  remainingToday === 1 &&
+  visibleUsers.length === 1;
+
+  // ========================================================
+  // DAILY LIMIT BOUNDARY RESPONSE
+  // ========================================================
+
+const limitBoundary = {
+  enabled: shouldRetainLastProfile,
+
+  isLastAllowedProfile,
+
+  lastProfile,
+
+  nextProfile: nextLockedProfile,
+
+  returnToLastProfile:
+    shouldRetainLastProfile && !!lastProfile,
+
+  showUpgradeOnSwipe:
+    isLastAllowedProfile || shouldRetainLastProfile,
+};
+
+  // ========================================================
+  // DAILY LIMIT BOUNDARY DEBUG
+  // ========================================================
+
+  console.log("[FEED DAILY LIMIT]", {
+    plan: activePackageName,
+
+    dailyProfileLimit,
+
+    seenToday,
+
+    remainingToday,
+
+    isDailyLimitReached,
+
+    shouldRetainLastProfile,
+  });
+
+  console.log("[FEED CANDIDATES]", {
+    collectedCount: collected.length,
+
+    pageCount: page.length,
+
+    enrichedCount: enriched.length,
+
+    visibleCount: visibleUsers.length,
+
+    lockedCount,
+
+    locationFallbackUsed,
+
+    hasManualLocationFilter,
+
+    isVipDiscoveryPool,
+  });
+
+  console.log("[FEED LIMIT BOUNDARY]", {
+    lastProfileId: lastProfile?.id ?? null,
+
+    nextProfileId: nextLockedProfile?.id ?? null,
+
+    returnToLastProfile: limitBoundary.returnToLastProfile,
+
+    showUpgradeOnSwipe: limitBoundary.showUpgradeOnSwipe,
+  });
+  // ========================================================
   // FINAL DAILY LIMIT
   // ========================================================
 
@@ -2246,7 +2700,12 @@ const activity: FeedActivity = activityTag
     console.error("Boost impression tracking error:", error);
   });
 
-  const showUpgradeGate = isFreeUser && lockedCount > 0;
+  // ========================================================
+  // UPGRADE GATE
+  // ========================================================
+
+  const showUpgradeGate =
+    isFreeUser && (lockedCount > 0 || isDailyLimitReached);
 
   // ========================================================
   // RESPONSE
@@ -2255,30 +2714,60 @@ const activity: FeedActivity = activityTag
   return {
     users: visibleUsers,
 
-    /**
-     * Free user should not paginate
-     * beyond today's allowance.
-     */
-    nextCursor: remainingToday <= visibleUsers.length ? null : nextCursor,
+    nextCursor:
+      isDailyLimitReached || remainingToday <= visibleUsers.length
+        ? null
+        : nextCursor,
+
     locationFallbackUsed,
+
+    // ======================================================
+    // DAILY LIMIT
+    // ======================================================
 
     dailyLimit: {
       plan: activePackageName,
+
       limit: dailyProfileLimit,
+
       seen: finalSeenToday,
+
       remaining: finalRemainingToday,
+
+      isLimitReached: isDailyLimitReached,
+
       resetAt: new Date(
         viewDate.getTime() + 24 * 60 * 60 * 1000 - 330 * 60 * 1000,
       ).toISOString(),
     },
 
+    // ======================================================
+    // DAILY LIMIT BOUNDARY
+    // ======================================================
+
+    limitBoundary,
+
+    // ======================================================
+    // UPGRADE GATE
+    // ======================================================
+
     upgradeGate: {
       show: showUpgradeGate,
+
       lockedCount,
-      title: showUpgradeGate ? "Your best matches are just behind this" : null,
-      subtitle: showUpgradeGate
-        ? `${lockedCount} more verified profiles picked for you today — upgrade to unlock more.`
+
+      title: showUpgradeGate
+        ? isDailyLimitReached
+          ? "You've reached your daily profile limit"
+          : "Your best matches are just behind this"
         : null,
+
+      subtitle: showUpgradeGate
+        ? isDailyLimitReached
+          ? "Upgrade your package to discover more profiles."
+          : `${lockedCount} more profiles picked for you today — upgrade to unlock more.`
+        : null,
+
       lockedProfiles: showUpgradeGate ? lockedPreviews : [],
     },
   };
@@ -2364,9 +2853,9 @@ export const getFeedDetailsService = async (
     currentUser.show_activity === true && userStatus.show_activity === true;
 
   const activity: FeedActivity =
-  canShowActivity && userStatus.activity_status
-    ? `${ACTIVITY_TAGS[userStatus.activity_status].icon} ${ACTIVITY_TAGS[userStatus.activity_status].label}`
-    : null;
+    canShowActivity && userStatus.activity_status
+      ? `${ACTIVITY_TAGS[userStatus.activity_status].icon} ${ACTIVITY_TAGS[userStatus.activity_status].label}`
+      : null;
   // =====================================================
   // 1. PREVENT SELF PROFILE VIEW
   // =====================================================
@@ -2388,7 +2877,6 @@ export const getFeedDetailsService = async (
   const cachedFeedDetails = await redis.get<UserFeedResponse>(CACHE_KEY);
 
   if (cachedFeedDetails) {
-
     if (shouldTrackProfileView) {
       await trackBoostEvent({
         targetUserId: userId,
@@ -2415,7 +2903,6 @@ export const getFeedDetailsService = async (
   // =====================================================
   // 3. GET PROFILE FROM DATABASE
   // =====================================================
-
 
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -2540,15 +3027,11 @@ export const getFeedDetailsService = async (
     orderedEntries,
   ) as unknown as UserFeedResponse;
   // 4. Save to Redis
-  const {
-  activity: _activity,
-  ...cacheableProfile
-} = orderedResponse;
+  const { activity: _activity, ...cacheableProfile } = orderedResponse;
 
-await redis.set(CACHE_KEY, cacheableProfile, {
-  ex: CACHE_TTL,
-});
-
+  await redis.set(CACHE_KEY, cacheableProfile, {
+    ex: CACHE_TTL,
+  });
 
   // =====================================================
   // 6. TRACK BOOST PROFILE VIEW

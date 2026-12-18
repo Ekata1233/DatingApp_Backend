@@ -14,70 +14,177 @@ import {
   AdminReactivationQuery,
   ReviewReactivationInput,
 } from "./adminEventReactivation.validation";
+import { buildReactivationStatusFilter, resolveEffectiveDateStatus, resolveEventDisplayStatus } from "../../event-partner/events/event.status.helper";
 
 // ======================================================
 // GET ALL REACTIVATION REQUESTS
 // ======================================================
 
+// ======================================================
+// GET ALL REACTIVATION REQUESTS
+// ======================================================
+
+// ======================================================
+// GET ALL ADMIN REACTIVATION EVENTS
+// ======================================================
+
 export const getAllAdminReactivationsService = async (
-  query: AdminReactivationQuery
+  query: AdminReactivationQuery,
 ) => {
-  const { page, limit, status, eventId } = query;
+  const {
+    page,
+    limit,
+    status,
+    eventId,
+    eventDateStatus,
+    eventDurationType,
+  } = query;
+
+  const skip = (page - 1) * limit;
+
+  // ======================================================
+  // STEP 1 - COMMON FILTERS
+  // ======================================================
 
   const where: Prisma.EventReactivationWhereInput = {
     event: {
       is: {
         isDeleted: false,
+
         deletedAt: null,
+
+        // SINGLE DAY / MULTI DAY
+
+        ...(eventDurationType
+          ? {
+              eventDurationType,
+            }
+          : {}),
       },
     },
+
+    // ORIGINAL EVENT ID FILTER
+
+    ...(eventId
+      ? {
+          eventId,
+        }
+      : {}),
+
+    // REACTIVATION STATUS AND DATE STATUS FILTER
+
+    ...buildReactivationStatusFilter(
+      status,
+      eventDateStatus,
+    ),
   };
 
-  if (status) {
-    where.status = status;
-  } else {
-    // Do not expose unsubmitted organizer drafts.
+  // ======================================================
+  // STEP 2 - FETCH REACTIVATIONS AND TOTAL COUNT
+  // ======================================================
 
-    where.status = {
-      not: "DRAFT",
-    };
-  }
+  const [reactivations, total] =
+    await prisma.$transaction([
+      prisma.eventReactivation.findMany({
+        where,
 
-  if (eventId) {
-    where.eventId = eventId;
-  }
+        include: reactivationInclude,
 
-  const [items, total] = await prisma.$transaction([
-    prisma.eventReactivation.findMany({
-      where,
+        orderBy: [
+          {
+            createdAt: "desc",
+          },
+          {
+            id: "desc",
+          },
+        ],
 
-      include: reactivationInclude,
+        skip,
 
-      orderBy: [
-        { createdAt: "desc" },
-        { id: "desc" },
-      ],
+        take: limit,
+      }),
 
-      skip: (page - 1) * limit,
+      prisma.eventReactivation.count({
+        where,
+      }),
+    ]);
 
-      take: limit,
-    }),
+  // ======================================================
+  // STEP 3 - FORMAT REACTIVATION RESPONSE
+  // ======================================================
 
-    prisma.eventReactivation.count({
-      where,
-    }),
-  ]);
+  const items = reactivations.map(
+    (reactivation) => {
+      // ACTUAL PUBLISHED EVENT DATES
+
+      const publishedDates =
+        reactivation.publishedDates ?? [];
+
+      // EFFECTIVE EVENT DATE STATUS
+
+      const effectiveDateStatus =
+        resolveEffectiveDateStatus(
+          publishedDates,
+        );
+
+      // DISPLAY STATUS
+
+      const displayStatus =
+        resolveEventDisplayStatus(
+          reactivation.status,
+          publishedDates,
+        );
+
+      return {
+        // KEEP ALL EXISTING RESPONSE FIELDS
+
+        ...reactivation,
+
+        // EVENT DATE STATUS
+
+        eventDateStatus:
+          effectiveDateStatus,
+
+        // FRONTEND DISPLAY STATUS
+
+        displayStatus,
+
+        // ALL UNIQUE EVENT DATE STATUSES
+
+        eventDateStatuses: [
+          ...new Set(
+            publishedDates.map(
+              (date) => date.status,
+            ),
+          ),
+        ],
+      };
+    },
+  );
+
+  // ======================================================
+  // STEP 4 - RETURN RESPONSE WITH PAGINATION
+  // ======================================================
 
   return {
     items,
 
     pagination: {
       page,
+
       limit,
+
       total,
-      totalPages: Math.ceil(total / limit),
-      hasNextPage: page * limit < total,
-      hasPreviousPage: page > 1,
+
+      totalPages: Math.ceil(
+        total / limit,
+      ),
+
+      hasNextPage:
+        page * limit < total,
+
+      hasPreviousPage:
+        page > 1,
     },
   };
 };

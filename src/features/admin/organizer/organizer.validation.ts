@@ -47,7 +47,7 @@ export const getAllOrganizersQuerySchema = z
       .nativeEnum(BusinessStatus)
       .optional(),
 
-    // Organizer account status
+    // Event partner account status
 
     accountStatus: z
       .nativeEnum(PartnerStatus)
@@ -59,7 +59,7 @@ export const getAllOrganizersQuerySchema = z
       .nativeEnum(BusinessConstitution)
       .optional(),
 
-    // Onboarding step
+    // Onboarding filters
 
     onboardingStep: z
       .nativeEnum(OrganizerStep)

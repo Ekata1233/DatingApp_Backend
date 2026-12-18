@@ -1,35 +1,20 @@
-import express from "express";
+import { Router } from "express";
 import authMiddleware from "../../../middleware/auth.middleware";
-import { createUserReportController, getAdminReportByIdController, getAllUserReportsController, getMyReportByIdController, getMyReportsController } from "./report.controller";
+import adminReports from "../../admin/report/adminReport.routes";
+import { receivedReports, createUserReportController, getMyReportByIdController, getMyReportsController } from "./report.controller";
+import { reportErrorHandler } from "./report.shared";
 
+const userReports = Router();
+userReports.post("/", authMiddleware, createUserReportController);
+userReports.get("/my", authMiddleware, getMyReportsController);
+userReports.get("/received/:userId", authMiddleware, receivedReports);
+userReports.get("/:reportId", authMiddleware, getMyReportByIdController);
 
-const router = express.Router();
-
-
-router.post(
-  "/reports",
-  authMiddleware,
-  createUserReportController
-);
-router.get(
-  "/reports/my",
-  authMiddleware,
-  getMyReportsController
-);
-router.get(
-  "/reports/:reportId",
-  authMiddleware,
-  getMyReportByIdController
-);
-router.get(
-  "/reports",
-  
-  getAllUserReportsController
-);
-
-router.get(
-  "/reports/:reportId",
- 
-  getAdminReportByIdController
-);
+// The central router mounts this same module under both /user and /admin.
+const router = Router();
+router.use("/reports", (req, res, next) => {
+  const routes = req.baseUrl.toLowerCase().endsWith("/admin/reports") ? adminReports : userReports;
+  return routes(req, res, next);
+});
+router.use("/reports", reportErrorHandler);
 export default router;

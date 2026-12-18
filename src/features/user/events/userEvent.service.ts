@@ -10,10 +10,11 @@ import {
 import {
   getUserEventMembership,
   findUserPublishedEvents,
+  findEventSeatData,
 } from "./userEvent.repository";
 
 import { prisma } from "../../../prisma/prismaClient";
-import { getEventDateBookingSummary, getEventRatingAndReviews, getPublicEventHostDetails, getPublicRelatedEvents, getWhosJoining } from "../../event-partner/events/event.details.helper";
+import { getSeatCapacity, getEventDateBookingSummary, getEventRatingAndReviews, getPublicEventHostDetails, getPublicRelatedEvents, getWhosJoining } from "../../event-partner/events/event.details.helper";
 import { getEventStartingPrice, normalizeUserEventGender } from "./userEvent.utils";
 
 // ======================================================
@@ -446,9 +447,21 @@ const { events, total } =
     (event) => event.id,
   );
 
-  const userLikedEvents =
+  const dateIds: string[] = [];
+  const fallbackIds: string[] = [];
+  for (const event of events) {
+    const date = event.dates[0];
+    if (!date) continue;
+    dateIds.push(date.id);
+    if (date.totalGuestCapacity == null && event.totalCapacity == null) {
+      fallbackIds.push(date.id);
+    }
+  }
+
+  const [{ bookedSeats, inventories }, userLikedEvents] = await Promise.all([
+    findEventSeatData(dateIds, fallbackIds),
     userId && eventIds.length > 0
-      ? await prisma.eventLike.findMany({
+      ? prisma.eventLike.findMany({
           where: {
             userId,
 
@@ -461,7 +474,8 @@ const { events, total } =
             eventId: true,
           },
         })
-      : [];
+      : [],
+  ]);
 
   // ==========================================
   // 4. PREPARE USER LIKED EVENT IDS
@@ -479,6 +493,13 @@ const { events, total } =
 
   const items = events.map((event) => {
     const eventDate = event.dates[0] ?? null;
+    const totalCapacity = eventDate?.totalGuestCapacity ?? event.totalCapacity ??
+      getSeatCapacity(
+        event,
+        eventDate ?? { totalGuestCapacity: null },
+        inventories.filter(row => row.eventDateId === eventDate?.id),
+      ).totalCapacity;
+    const totalBookedSeats = eventDate ? bookedSeats.get(eventDate.id) ?? 0 : 0;
 
     // Merge amenities without duplicates
 
@@ -496,6 +517,11 @@ const { events, total } =
       // ======================================
 
       eventId: event.id,
+
+      bookingSummary: {
+        totalCapacity,
+        totalRemainingSeats: Math.max(totalCapacity - totalBookedSeats, 0),
+      },
 
       title: event.title,
 
@@ -867,6 +893,7 @@ const event = await prisma.event.findFirst({
       // ================================================
 
       id: true,
+      isTrending: true,
 
       businessDetailsId: true,
 
@@ -1616,6 +1643,10 @@ console.log("[WHO'S JOINING]", {
 
         return {
           ...publicTrip,
+          pickupMapsLink:
+            publicTrip.pickupMapsLink?.trim() ||
+            event.venue?.googleMapsLink?.trim() ||
+            null,
 
           stays: stays.map(sanitizeStay),
 
@@ -1640,6 +1671,14 @@ console.log("[WHO'S JOINING]", {
     // ================================================
 
     ...eventDetails,
+
+    isTrending: event.isTrending,
+    trendingMessage: event.isTrending
+      ? tripDetails?.pickupCity
+        ? `Trending in ${tripDetails.pickupCity}`
+        : "Trending"
+      : null,
+
  // EVENT SOURCE
 
   eventSource: reactivationId

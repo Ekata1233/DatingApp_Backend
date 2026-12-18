@@ -1,3 +1,4 @@
+import { requireOrganizerIdentity, submittedRegistration } from "./organizer-eligibility";
 import {
   ApprovalStatus,
   BusinessStatus,
@@ -132,6 +133,31 @@ export const saveYourEvents = async (
             409,
             "Your Events can only be edited during onboarding or when changes are requested",
           );
+        }
+
+        if (submitting) {
+          const ready = await tx.businessDetails.findFirst({
+            where: {
+              id: businessId, partnerId,
+              onboardingStep: { in: ["YOUR_EVENTS", "UNDER_REVIEW"] },
+              businessConfirmedAt: { not: null },
+              OR: [
+                { gstVerificationStatus: "VERIFIED" },
+                { registrationDocuments: { some: submittedRegistration } },
+              ],
+            },
+            select: {
+              representativeName: true,
+              designation: true,
+              verifyId: { select: {
+                aadhaarStatus: true, aadhaarName: true, faceStatus: true, livenessStatus: true,
+              } },
+            },
+          });
+          if (!ready?.representativeName || !ready.designation) {
+            throw new OrganizerOnboardingError(409, "Complete business and identity details before submitting");
+          }
+          requireOrganizerIdentity(ready.verifyId, ready.representativeName);
         }
 
         const { yourEvents: current, partner, ...details } = business;

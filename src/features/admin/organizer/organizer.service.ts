@@ -1,6 +1,7 @@
 import {
   Prisma,
   BusinessStatus,
+  PartnerStatus,
 } from "@prisma/client";
 
 import { prisma } from "../../../prisma/prismaClient";
@@ -17,21 +18,78 @@ import type {
 // ORGANIZER LIST SELECT
 // ==========================================
 
+// ==========================================
+// ORGANIZER LIST SELECT
+// ==========================================
+
 const organizerListSelect = {
   id: true,
+  partnerId: true,
+
+  // ========================================
+  // BUSINESS INFORMATION
+  // ========================================
 
   legalName: true,
-
+  tradeName: true,
+  brandName: true,
   logoUrl: true,
+  constitution: true,
 
-  createdAt: true,
+  // ========================================
+  // BUSINESS STATUS
+  // ========================================
 
   status: true,
 
-  principalPlace: true,
+  // ========================================
+  // BUSINESS LOCATION
+  // ========================================
 
+  principalPlace: true,
+  state: true,
   registeredSince: true,
 
+  // ========================================
+  // ONBOARDING
+  // ========================================
+
+  onboardingStep: true,
+  onboardingCompleted: true,
+
+  // ========================================
+  // VERIFICATION STATUS
+  // ========================================
+
+  gstVerificationStatus: true,
+  panVerificationStatus: true,
+  mcaVerificationStatus: true,
+  authorizationStatus: true,
+
+  // ========================================
+  // EVENT PARTNER INFORMATION
+  // ========================================
+
+  partner: {
+    select: {
+      id: true,
+      fullName: true,
+      email: true,
+      phoneNumber: true,
+      profilePhoto: true,
+      accountStatus: true,
+      deletedAt: true,
+      lastLoginAt: true,
+      lastActiveAt: true,
+    },
+  },
+
+  // ========================================
+  // TIMESTAMPS
+  // ========================================
+
+  createdAt: true,
+  updatedAt: true,
 } satisfies Prisma.BusinessDetailsSelect;
 
 // ==========================================
@@ -638,482 +696,786 @@ const getOrganizerOrderBy = (
 // API 1 - GET ALL ORGANIZERS
 // ==========================================
 
-export const getAllOrganizersService =
-  async (query: GetAllOrganizersQuery) => {
-    const { page, limit, sortBy } = query;
 
-    const skip = (page - 1) * limit;
 
-    const where = buildOrganizerWhere(query);
+// ==========================================
+// GET ALL ORGANIZERS
+// ==========================================
 
-    const orderBy = getOrganizerOrderBy(sortBy);
+export const getAllOrganizersService = async (
+  query: GetAllOrganizersQuery,
+) => {
+  const { page, limit, sortBy } = query;
 
-    // Summary should include all statuses,
-    // even when a specific status is selected.
+  const skip = (page - 1) * limit;
 
-    const summaryWhere = { ...where };
+  const now = new Date();
 
-    delete summaryWhere.status;
+  const where = buildOrganizerWhere(query);
 
-    // ======================================
-    // FETCH ORGANIZERS AND COUNTS
-    // ======================================
+  const orderBy = getOrganizerOrderBy(sortBy);
 
-    const [
-      organizers,
-      total,
-      statusCounts,
-    ] = await prisma.$transaction(
-      [
-        prisma.businessDetails.findMany({
-          where,
+  // ======================================
+  // BUSINESS STATUS SUMMARY FILTER
+  //
+  // Ignore selected business status.
+  // Retain account status and other filters.
+  // ======================================
 
-          select: organizerListSelect,
-
-          orderBy,
-
-          skip,
-
-          take: limit,
-        }),
-
-        prisma.businessDetails.count({
-          where,
-        }),
-
-        prisma.businessDetails.groupBy({
-          by: ["status"],
-
-          where: summaryWhere,
-
-          orderBy: {
-            status: "asc",
-          },
-
-          _count: {
-            _all: true,
-          },
-        }),
-      ],
-
-      {
-        isolationLevel:
-          Prisma.TransactionIsolationLevel.RepeatableRead,
-      },
-    );
-
-    // ======================================
-    // PREPARE STATUS SUMMARY
-    // ======================================
-
-    const statusSummary = Object.fromEntries(
-      Object.values(BusinessStatus).map(
-        (status) => [status, 0],
-      ),
-    ) as Record<BusinessStatus, number>;
-
-    statusCounts.forEach((item) => {
-      statusSummary[item.status] =
-        typeof item._count === "object"
-  ? (item._count._all ?? 0)
-  : 0;
+  const businessSummaryWhere =
+    buildOrganizerWhere({
+      ...query,
+      status: undefined,
     });
 
-    const totalOrganizers = Object.values(
-      statusSummary,
-    ).reduce(
-      (sum, count) => sum + count,
-      0,
-    );
+  // ======================================
+  // ACCOUNT STATUS SUMMARY FILTER
+  //
+  // Ignore selected account status.
+  // Retain business status and other filters.
+  // ======================================
 
-    // ======================================
-// FETCH ORGANIZER EVENT STATISTICS
-// ======================================
+  const accountSummaryWhere =
+    buildOrganizerWhere({
+      ...query,
+      accountStatus: undefined,
+    });
 
-const businessIds = organizers.map(
-  (business) => business.id,
-);
+  // ======================================
+  // OVERALL SUMMARY FILTER
+  //
+  // Ignore both status filters.
+  // Retain all other filters.
+  // ======================================
 
-const now = new Date();
+  const overallSummaryWhere =
+    buildOrganizerWhere({
+      ...query,
+      status: undefined,
+      accountStatus: undefined,
+    });
 
-const [
-  totalEventCounts,
-  upcomingEventCounts,
-  revenueByEvent,
-  businessReviewStats,
-  organizerEvents,
-] = await prisma.$transaction([
+  // ======================================
+  // FETCH ORGANIZERS AND STATUS COUNTS
+  // ======================================
 
-  // 1. Total events
+  const [
+    organizers,
+    total,
+    totalOrganizers,
+    businessStatusCounts,
+    activeAccountCount,
+    suspendedAccountCount,
+    deletedAccountCount,
+  ] = await prisma.$transaction(
+    [
+      // 1. Organizer list
 
-  prisma.event.groupBy({
-    by: ["businessDetailsId"],
+      prisma.businessDetails.findMany({
+        where,
 
-    where: {
-      businessDetailsId: {
-        in: businessIds,
-      },
-      isDeleted: false,
-      deletedAt: null,
-    },
+        select: organizerListSelect,
 
-    orderBy: {
-      businessDetailsId: "asc",
-    },
+        orderBy,
 
-    _count: {
-      _all: true,
-    },
-  }),
+        skip,
 
-  // 2. Upcoming events
+        take: limit,
+      }),
 
-  prisma.event.groupBy({
-    by: ["businessDetailsId"],
+      // 2. Filtered pagination count
 
-    where: {
-      businessDetailsId: {
-        in: businessIds,
-      },
+      prisma.businessDetails.count({
+        where,
+      }),
 
-      isDeleted: false,
-      deletedAt: null,
+      // 3. Overall organizer count
 
-      status: "PUBLISHED",
+      prisma.businessDetails.count({
+        where: overallSummaryWhere,
+      }),
 
-      dates: {
-        some: {
-          status: "SCHEDULED",
+      // 4. Business status counts
 
-          startDateTime: {
-            gt: now,
-          },
+      prisma.businessDetails.groupBy({
+        by: ["status"],
 
-          OR: [
+        where: businessSummaryWhere,
+
+        orderBy: {
+          status: "asc",
+        },
+
+        _count: {
+          _all: true,
+        },
+      }),
+
+      // 5. Active partner accounts
+
+      prisma.businessDetails.count({
+        where: {
+          AND: [
+            accountSummaryWhere,
             {
-              reactivationId: null,
-            },
-            {
-              reactivation: {
+              partner: {
                 is: {
-                  status: "PUBLISHED",
+                  accountStatus: PartnerStatus.ACTIVE,
                 },
               },
             },
           ],
         },
-      },
+      }),
+
+      // 6. Suspended partner accounts
+
+      prisma.businessDetails.count({
+        where: {
+          AND: [
+            accountSummaryWhere,
+            {
+              partner: {
+                is: {
+                  accountStatus:
+                    PartnerStatus.SUSPENDED,
+                },
+              },
+            },
+          ],
+        },
+      }),
+
+      // 7. Deleted partner accounts
+
+      prisma.businessDetails.count({
+        where: {
+          AND: [
+            accountSummaryWhere,
+            {
+              partner: {
+                is: {
+                  accountStatus: PartnerStatus.DELETED,
+                },
+              },
+            },
+          ],
+        },
+      }),
+    ],
+
+    {
+      isolationLevel:
+        Prisma.TransactionIsolationLevel.RepeatableRead,
     },
+  );
 
-    orderBy: {
-      businessDetailsId: "asc",
-    },
+  // ======================================
+  // PREPARE BUSINESS STATUS SUMMARY
+  // ======================================
 
-    _count: {
-      _all: true,
-    },
-  }),
+  const businessStatusSummary =
+    Object.fromEntries(
+      Object.values(BusinessStatus).map(
+        (status) => [status, 0],
+      ),
+    ) as Record<BusinessStatus, number>;
 
-  // 3. Revenue grouped by event
+  businessStatusCounts.forEach((item) => {
+    businessStatusSummary[item.status] =
+      typeof item._count === "object"
+        ? (item._count._all ?? 0)
+        : 0;
+  });
 
-  prisma.eventBooking.groupBy({
-    by: ["eventId"],
+  // ======================================
+  // PREPARE ACCOUNT STATUS SUMMARY
+  // ======================================
 
-    where: {
-      event: {
-        is: {
+  const accountStatusSummary: Record<
+    PartnerStatus,
+    number
+  > = {
+    ACTIVE: activeAccountCount,
+
+    SUSPENDED: suspendedAccountCount,
+
+    DELETED: deletedAccountCount,
+  };
+
+  // ======================================
+  // PREPARE RESPONSE SUMMARY
+  // ======================================
+
+  const summary = {
+    totalOrganizers,
+
+    // Existing business status fields
+    // Retained for frontend compatibility.
+
+    ...businessStatusSummary,
+
+    // Separate status summaries
+
+    businessStatus: businessStatusSummary,
+
+    accountStatus: accountStatusSummary,
+  };
+
+  // ======================================
+  // PREPARE RESPONSE FILTERS
+  // ======================================
+
+  const filters = {
+    search: query.search ?? null,
+
+    status: query.status ?? null,
+
+    accountStatus: query.accountStatus ?? null,
+
+    constitution: query.constitution ?? null,
+
+    onboardingStep: query.onboardingStep ?? null,
+
+    onboardingCompleted:
+      query.onboardingCompleted ?? null,
+
+    gstVerificationStatus:
+      query.gstVerificationStatus ?? null,
+
+    panVerificationStatus:
+      query.panVerificationStatus ?? null,
+
+    mcaVerificationStatus:
+      query.mcaVerificationStatus ?? null,
+
+    authorizationStatus:
+      query.authorizationStatus ?? null,
+
+    state: query.state ?? null,
+
+    sortBy,
+  };
+
+  // ======================================
+  // PREPARE PAGINATION
+  // ======================================
+
+  const pagination = {
+    page,
+
+    limit,
+
+    total,
+
+    totalPages: Math.ceil(total / limit),
+
+    hasNextPage: page * limit < total,
+
+    hasPreviousPage: page > 1,
+  };
+
+  // ======================================
+  // EMPTY ORGANIZER LIST
+  // ======================================
+
+  if (organizers.length === 0) {
+    return {
+      summary,
+
+      filters,
+
+      items: [],
+
+      pagination,
+    };
+  }
+
+  // ======================================
+  // FETCH ORGANIZER EVENT STATISTICS
+  // ======================================
+
+  const businessIds = organizers.map(
+    (business) => business.id,
+  );
+
+  const [
+    totalEventCounts,
+    upcomingEventCounts,
+    revenueByEvent,
+    businessReviewStats,
+    organizerEvents,
+    refundsByEvent,
+  ] = await prisma.$transaction(
+    [
+      // ==================================
+      // 1. TOTAL EVENTS
+      // ==================================
+
+      prisma.event.groupBy({
+        by: ["businessDetailsId"],
+
+        where: {
+          businessDetailsId: {
+            in: businessIds,
+          },
+
+          isDeleted: false,
+
+          deletedAt: null,
+        },
+
+        orderBy: {
+          businessDetailsId: "asc",
+        },
+
+        _count: {
+          _all: true,
+        },
+      }),
+
+      // ==================================
+      // 2. UPCOMING EVENTS
+      // ==================================
+
+      prisma.event.groupBy({
+        by: ["businessDetailsId"],
+
+        where: {
+          businessDetailsId: {
+            in: businessIds,
+          },
+
+          isDeleted: false,
+
+          deletedAt: null,
+
+          status: "PUBLISHED",
+
+          dates: {
+            some: {
+              status: "SCHEDULED",
+
+              startDateTime: {
+                gt: now,
+              },
+
+              OR: [
+                // Normal event date
+
+                {
+                  reactivationId: null,
+                },
+
+                // Published reactivation date
+
+                {
+                  reactivation: {
+                    is: {
+                      status: "PUBLISHED",
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        },
+
+        orderBy: {
+          businessDetailsId: "asc",
+        },
+
+        _count: {
+          _all: true,
+        },
+      }),
+
+      // ==================================
+      // 3. TOTAL PAID REVENUE
+      // ==================================
+
+      prisma.eventBooking.groupBy({
+        by: ["eventId"],
+
+        where: {
+          event: {
+            is: {
+              businessDetailsId: {
+                in: businessIds,
+              },
+            },
+          },
+
+          paidAmount: {
+            gt: 0,
+          },
+        },
+
+        orderBy: {
+          eventId: "asc",
+        },
+
+        _sum: {
+          paidAmount: true,
+        },
+      }),
+
+      // ==================================
+      // 4. BUSINESS RATINGS AND REVIEWS
+      // ==================================
+
+      prisma.businessReview.groupBy({
+        by: ["businessId"],
+
+        where: {
+          businessId: {
+            in: businessIds,
+          },
+
+          status: "PUBLISHED",
+
+          isDeleted: false,
+
+          deletedAt: null,
+        },
+
+        orderBy: {
+          businessId: "asc",
+        },
+
+        _avg: {
+          rating: true,
+        },
+
+        _count: {
+          _all: true,
+        },
+      }),
+
+      // ==================================
+      // 5. EVENT BUSINESS MAPPING
+      // ==================================
+
+      prisma.event.findMany({
+        where: {
           businessDetailsId: {
             in: businessIds,
           },
         },
-      },
 
-      paidAmount: {
-        gt: 0,
-      },
-    },
+        select: {
+          id: true,
 
-    orderBy: {
-      eventId: "asc",
-    },
+          businessDetailsId: true,
+        },
+      }),
 
-    _sum: {
-      paidAmount: true,
-    },
-  }),
+      // ==================================
+      // 6. PROCESSED REFUNDS
+      // ==================================
 
-  // 4. Business rating and reviews
+      prisma.eventBooking.groupBy({
+        by: ["eventId"],
 
-  prisma.businessReview.groupBy({
-    by: ["businessId"],
+        where: {
+          event: {
+            is: {
+              businessDetailsId: {
+                in: businessIds,
+              },
+            },
+          },
 
-    where: {
-      businessId: {
-        in: businessIds,
-      },
+          paidAmount: {
+            gt: 0,
+          },
 
-      status: "PUBLISHED",
+          refundStatus: {
+            in: [
+              "REFUNDED",
+              "PARTIALLY_REFUNDED",
+            ],
+          },
+        },
 
-      isDeleted: false,
-      deletedAt: null,
-    },
+        orderBy: {
+          eventId: "asc",
+        },
 
-    orderBy: {
-      businessId: "asc",
-    },
+        _sum: {
+          refundAmount: true,
+        },
+      }),
+    ],
 
-    _avg: {
-      rating: true,
-    },
-
-    _count: {
-      _all: true,
-    },
-  }),
-
-  // 5. Event and business mapping
-
-  prisma.event.findMany({
-    where: {
-      businessDetailsId: {
-        in: businessIds,
-      },
-    },
-
-    select: {
-      id: true,
-      businessDetailsId: true,
-    },
-  }),
-]);
-
-// ======================================
-// FETCH PROCESSED REFUNDS
-// ======================================
-
-const refundsByEvent = await prisma.eventBooking.groupBy({
-  by: ["eventId"],
-
-  where: {
-    eventId: {
-      in: organizerEvents.map((event) => event.id),
-    },
-
-    paidAmount: {
-      gt: 0,
-    },
-
-    refundStatus: {
-      in: [
-        "REFUNDED",
-        "PARTIALLY_REFUNDED",
-      ],
-    },
-  },
-
-  orderBy: {
-    eventId: "asc",
-  },
-
-  _sum: {
-    refundAmount: true,
-  },
-});
-
-// ======================================
-// PREPARE STATISTICS MAPS
-// ======================================
-
-const totalEventsMap = new Map(
-  totalEventCounts.map((item) => [
-    item.businessDetailsId,
-
-    typeof item._count === "object"
-      ? (item._count._all ?? 0)
-      : 0,
-  ]),
-);
-
-const upcomingEventsMap = new Map(
-  upcomingEventCounts.map((item) => [
-    item.businessDetailsId,
-
-    typeof item._count === "object"
-      ? (item._count._all ?? 0)
-      : 0,
-  ]),
-);
-
-const businessReviewMap = new Map(
-  businessReviewStats.map((item) => [
-    item.businessId,
     {
-      averageRating: Number(
-        (item._avg?.rating ?? 0).toFixed(1),
-      ),
-
-      totalReviews:
-        typeof item._count === "object"
-          ? (item._count._all ?? 0)
-          : 0,
+      isolationLevel:
+        Prisma.TransactionIsolationLevel.RepeatableRead,
     },
-  ]),
-);
-
-const eventBusinessMap = new Map(
-  organizerEvents.map((event) => [
-    event.id,
-    event.businessDetailsId,
-  ]),
-);
-
-const refundMap = new Map(
-  refundsByEvent.map((item) => [
-    item.eventId,
-
-    item._sum?.refundAmount ??
-      new Prisma.Decimal(0),
-  ]),
-);
-
-// ======================================
-// CALCULATE REVENUE PER ORGANIZER
-// ======================================
-
-const revenueMap = new Map<
-  string,
-  Prisma.Decimal
->();
-
-for (const item of revenueByEvent) {
-  const businessId = eventBusinessMap.get(
-    item.eventId,
   );
 
-  if (!businessId) {
-    continue;
+  // ======================================
+  // PREPARE TOTAL EVENTS MAP
+  // ======================================
+
+  const totalEventsMap = new Map(
+    totalEventCounts.map((item) => [
+      item.businessDetailsId,
+
+      typeof item._count === "object"
+        ? (item._count._all ?? 0)
+        : 0,
+    ]),
+  );
+
+  // ======================================
+  // PREPARE UPCOMING EVENTS MAP
+  // ======================================
+
+  const upcomingEventsMap = new Map(
+    upcomingEventCounts.map((item) => [
+      item.businessDetailsId,
+
+      typeof item._count === "object"
+        ? (item._count._all ?? 0)
+        : 0,
+    ]),
+  );
+
+  // ======================================
+  // PREPARE BUSINESS REVIEWS MAP
+  // ======================================
+
+  const businessReviewMap = new Map(
+    businessReviewStats.map((item) => [
+      item.businessId,
+
+      {
+        averageRating: Number(
+          (item._avg?.rating ?? 0).toFixed(1),
+        ),
+
+        totalReviews:
+          typeof item._count === "object"
+            ? (item._count._all ?? 0)
+            : 0,
+      },
+    ]),
+  );
+
+  // ======================================
+  // PREPARE EVENT BUSINESS MAP
+  // ======================================
+
+  const eventBusinessMap = new Map(
+    organizerEvents.map((event) => [
+      event.id,
+
+      event.businessDetailsId,
+    ]),
+  );
+
+  // ======================================
+  // PREPARE REFUND MAP
+  // ======================================
+
+  const refundMap = new Map(
+    refundsByEvent.map((item) => [
+      item.eventId,
+
+      item._sum?.refundAmount ??
+        new Prisma.Decimal(0),
+    ]),
+  );
+
+  // ======================================
+  // CALCULATE NET REVENUE PER ORGANIZER
+  // ======================================
+
+  const revenueMap = new Map<
+    string,
+    Prisma.Decimal
+  >();
+
+  for (const item of revenueByEvent) {
+    const businessId = eventBusinessMap.get(
+      item.eventId,
+    );
+
+    if (!businessId) {
+      continue;
+    }
+
+    const paidAmount =
+      item._sum?.paidAmount ??
+      new Prisma.Decimal(0);
+
+    const refundAmount =
+      refundMap.get(item.eventId) ??
+      new Prisma.Decimal(0);
+
+    const netRevenue = paidAmount.minus(
+      refundAmount,
+    );
+
+    const existingRevenue =
+      revenueMap.get(businessId) ??
+      new Prisma.Decimal(0);
+
+    revenueMap.set(
+      businessId,
+
+      existingRevenue.plus(netRevenue),
+    );
   }
 
- const paidAmount =
-  item._sum?.paidAmount ??
-  new Prisma.Decimal(0);
+  // ======================================
+  // FORMAT ORGANIZER LIST
+  // ======================================
 
-  const refundAmount =
-    refundMap.get(item.eventId) ??
-    new Prisma.Decimal(0);
+  const items = organizers.map((business) => ({
+    businessId: business.id,
 
-  const netRevenue = paidAmount.minus(
-    refundAmount,
-  );
+    partnerId: business.partnerId,
 
-  const existingRevenue =
-    revenueMap.get(businessId) ??
-    new Prisma.Decimal(0);
+    legalName: business.legalName,
 
-  revenueMap.set(
-    businessId,
-    existingRevenue.plus(netRevenue),
-  );
-}
-   // ======================================
-// FORMAT ORGANIZER LIST
-// ======================================
+    tradeName: business.tradeName,
 
-const items = organizers.map((business) => ({
-  businessId: business.id,
+    brandName: business.brandName,
 
-  legalName: business.legalName,
+    logoUrl: business.logoUrl,
 
-  logoUrl: business.logoUrl,
+    constitution: business.constitution,
 
-  createdAt: business.createdAt,
+    // ==================================
+    // BUSINESS STATUS
+    // ==================================
 
-  upcomingEvents:
-    upcomingEventsMap.get(business.id) ?? 0,
+    status: business.status,
 
-  status: business.status,
+    // ==================================
+    // EVENT PARTNER ACCOUNT STATUS
+    // ==================================
 
-  principalPlace: business.principalPlace,
+    accountStatus: business.partner.accountStatus,
 
-  registeredSince: business.registeredSince,
+    // ==================================
+    // LOCATION
+    // ==================================
 
-  totalRevenue: Number(
-    (
-      revenueMap.get(business.id) ??
-      new Prisma.Decimal(0)
-    ).toFixed(2),
-  ),
+    principalPlace: business.principalPlace,
 
-  averageRating:
-    businessReviewMap.get(business.id)
-      ?.averageRating ?? 0,
+    state: business.state,
 
-  totalEvents:
-    totalEventsMap.get(business.id) ?? 0,
-}));
+    registeredSince: business.registeredSince,
 
-    // ======================================
-    // RETURN RESPONSE
-    // ======================================
+    // ==================================
+    // ONBOARDING
+    // ==================================
 
-    return {
-      summary: {
-        totalOrganizers,
+    onboardingStep: business.onboardingStep,
 
-        ...statusSummary,
-      },
+    onboardingCompleted:
+      business.onboardingCompleted,
 
-      filters: {
-        search: query.search ?? null,
+    // ==================================
+    // VERIFICATION STATUS
+    // ==================================
 
-        status: query.status ?? null,
+    gstVerificationStatus:
+      business.gstVerificationStatus,
 
-        accountStatus:
-          query.accountStatus ?? null,
+    panVerificationStatus:
+      business.panVerificationStatus,
 
-        constitution:
-          query.constitution ?? null,
+    mcaVerificationStatus:
+      business.mcaVerificationStatus,
 
-        onboardingStep:
-          query.onboardingStep ?? null,
+    authorizationStatus:
+      business.authorizationStatus,
 
-        onboardingCompleted:
-          query.onboardingCompleted ?? null,
+    // ==================================
+    // EVENT PARTNER INFORMATION
+    // ==================================
 
-        gstVerificationStatus:
-          query.gstVerificationStatus ?? null,
+    partner: {
+      id: business.partner.id,
 
-        panVerificationStatus:
-          query.panVerificationStatus ?? null,
+      fullName: business.partner.fullName,
 
-        mcaVerificationStatus:
-          query.mcaVerificationStatus ?? null,
+      email: business.partner.email,
 
-        authorizationStatus:
-          query.authorizationStatus ?? null,
+      phoneNumber: business.partner.phoneNumber,
 
-        state: query.state ?? null,
+      profilePhoto: business.partner.profilePhoto,
 
-        sortBy,
-      },
+      accountStatus:
+        business.partner.accountStatus,
 
-      items,
+      deletedAt: business.partner.deletedAt,
 
-      pagination: {
-        page,
+      lastLoginAt: business.partner.lastLoginAt,
 
-        limit,
+      lastActiveAt: business.partner.lastActiveAt,
+    },
 
-        total,
+    // ==================================
+    // EVENT STATISTICS
+    // ==================================
 
-        totalPages: Math.ceil(total / limit),
+    totalEvents:
+      totalEventsMap.get(business.id) ?? 0,
 
-        hasNextPage: page * limit < total,
+    upcomingEvents:
+      upcomingEventsMap.get(business.id) ?? 0,
 
-        hasPreviousPage: page > 1,
-      },
-    };
+    // ==================================
+    // REVENUE
+    // ==================================
+
+    totalRevenue: Number(
+      (
+        revenueMap.get(business.id) ??
+        new Prisma.Decimal(0)
+      ).toFixed(2),
+    ),
+
+    // ==================================
+    // RATINGS AND REVIEWS
+    // ==================================
+
+    averageRating:
+      businessReviewMap.get(business.id)
+        ?.averageRating ?? 0,
+
+    totalReviews:
+      businessReviewMap.get(business.id)
+        ?.totalReviews ?? 0,
+
+    // ==================================
+    // TIMESTAMPS
+    // ==================================
+
+    createdAt: business.createdAt,
+
+    updatedAt: business.updatedAt,
+  }));
+
+  // ======================================
+  // RETURN RESPONSE
+  // ======================================
+
+  return {
+    summary,
+
+    filters,
+
+    items,
+
+    pagination,
   };
+};
 
 // ==========================================
 // API 2 - GET ORGANIZER DETAILS

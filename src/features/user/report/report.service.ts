@@ -1,417 +1,111 @@
+import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { prisma } from "../../../prisma/prismaClient";
+import { CreateReportInput } from "./report.validation";
+import {
+  demographics, demographicFields, reportDetails, hasReportFlag, profile, profileFields, publicStatus, ReportError, reportFields,
+} from "./report.shared";
 
-
-type CreateUserReportPayload = {
-  reportedId: string;
-  reason: string;
-  description?: string | null;
-};
-
-export const createUserReportService = async (
-  reporterId: string,
-  payload: CreateUserReportPayload
-) => {
-  const { reportedId, reason, description } = payload;
-
-  // Cannot report yourself
-  if (reporterId === reportedId) {
-    throw new Error("You cannot report yourself");
+export async function createUserReportService(reporterId: string, input: CreateReportInput) {
+  const { reportedId, reason, description, alsoBlock } = input;
+  if (reporterId.toLowerCase() === reportedId.toLowerCase()) {
+    throw new ReportError(400, "You cannot report yourself");
   }
 
-  // Check reported user exists
-  const reportedUser = await prisma.user.findUnique({
-    where: {
-      id: reportedId,
-    },
-    select: {
-      id: true,
-    },
-  });
+  try {
+    return await prisma.$transaction(async tx => {
+      const user = await tx.user.findUnique({ where: { id: reportedId }, select: { id: true } });
+      if (!user) throw new ReportError(404, "User not found");
 
-  if (!reportedUser) {
-    throw new Error("User not found");
+      const modern = await hasReportFlag(tx);
+      const data = { reporterId, reportedId, reason, description: description || null };
+      const report = modern
+        ? await tx.userReport.create({
+            data: { ...data, alsoBlock },
+            select: reportFields,
+          })
+        : await insertLegacyReport(tx, data);
+      const pair = { blockerId: reporterId, blockedId: reportedId };
+      if (alsoBlock) {
+        await tx.userBlock.createMany({ data: [pair], skipDuplicates: true });
+      }
+      const blocked = modern ? alsoBlock : alsoBlock || !!(await tx.userBlock.findUnique({
+        where: { blockerId_blockedId: pair }, select: { id: true },
+      }));
+      return { ...report, status: publicStatus[report.status], alsoBlock: blocked };
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      throw new ReportError(409, "You have already reported this user");
+    }
+    throw error;
   }
+}
 
-  // Because your schema has:
-  // @@unique([reporterId, reportedId])
-  const existingReport = await prisma.userReport.findUnique({
-    where: {
-      reporterId_reportedId: {
-        reporterId,
-        reportedId,
-      },
-    },
+// The generated enum cast cannot run on the pre-migration varchar column.
+async function insertLegacyReport(
+  tx: Prisma.TransactionClient,
+  data: { reporterId: string; reportedId: string; reason: string; description: string | null },
+) {
+  type Row = Prisma.UserReportGetPayload<{ select: typeof reportFields }>;
+  const [row] = await tx.$queryRaw<Row[]>`
+    INSERT INTO "UserReport" ("id", "reporterId", "reportedId", "reason", "description", "updatedAt")
+    VALUES (${randomUUID()}::uuid, ${data.reporterId}::uuid, ${data.reportedId}::uuid,
+            ${data.reason}, ${data.description}, CURRENT_TIMESTAMP)
+    ON CONFLICT ("reporterId", "reportedId") DO NOTHING
+    RETURNING "id", "reporterId", "reportedId", "reason", "description",
+              "status"::text AS "status", "createdAt", "updatedAt"`;
+  if (!row) throw new ReportError(409, "You have already reported this user");
+  return row;
+}
+
+async function ownReports(reporterId: string, id?: string) {
+  const modern = await hasReportFlag();
+  const rows = await prisma.userReport.findMany({
+    where: { reporterId, id },
+    select: { ...reportFields, reason: modern, alsoBlock: modern, reportedUser: { select: profileFields } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
-
-  if (existingReport) {
-    throw new Error("You have already reported this user");
-  }
-
-  const report = await prisma.userReport.create({
-    data: {
-      reporterId,
-      reportedId,
-      reason: reason.trim(),
-      description: description?.trim() || null,
-    },
-    select: {
-      id: true,
-      reportedId: true,
-      reason: true,
-      description: true,
-      status: true,
-      createdAt: true,
-    },
-  });
-
-  return report;
-};
-
-
-export const getMyReportsService = async (
-  userId: string
-) => {
-  const reports = await prisma.userReport.findMany({
-    where: {
-      reporterId: userId,
-    },
-
-    include: {
-      reportedUser: {
-        select: {
-          id: true,
-          full_name: true,
-
-          photos: {
-            orderBy: {
-              order: "asc",
-            },
-            take: 1,
-            select: {
-              media_url: true,
-            },
-          },
-        },
-      },
-    },
-
-    orderBy: {
-      createdAt: "desc",
-    },
-  });
-
-  return reports.map((report) => ({
-    id: report.id,
-
-    reportedUser: {
-      id: report.reportedUser.id,
-      fullName: report.reportedUser.full_name,
-      photo:
-        report.reportedUser.photos[0]?.media_url ?? null,
-    },
-
-    reason: report.reason,
-    description: report.description,
-
-    status: report.status,
-    actionTaken: report.actionTaken,
-
-    createdAt: report.createdAt,
-    updatedAt: report.updatedAt,
+  const details = await reportDetails(rows);
+  return rows.map(row => ({
+    id: row.id, reportedId: row.reportedId,
+    description: row.description,
+    createdAt: row.createdAt, updatedAt: row.updatedAt,
+    status: publicStatus[row.status], ...details(row),
+    reportedUser: profile(row.reportedUser),
   }));
-};
+}
 
-export const getMyReportByIdService = async (
-  userId: string,
-  reportId: string
-) => {
-  const report = await prisma.userReport.findFirst({
-    where: {
-      id: reportId,
-      reporterId: userId,
-    },
+export const getMyReportsService = (userId: string) => ownReports(userId);
 
-    include: {
-      reportedUser: {
-        select: {
-          id: true,
-          full_name: true,
+export async function getMyReportByIdService(userId: string, reportId: string) {
+  const [report] = await ownReports(userId, reportId);
+  if (!report) throw new ReportError(404, "Report not found");
+  return report;
+}
 
-          photos: {
-            orderBy: {
-              order: "asc",
-            },
-            take: 1,
-            select: {
-              media_url: true,
-            },
-          },
-        },
-      },
-    },
-  });
-
-  if (!report) {
-    throw new Error("Report not found");
-  }
-
-  return {
-    id: report.id,
-
-    reportedUser: {
-      id: report.reportedUser.id,
-      fullName: report.reportedUser.full_name,
-      photo:
-        report.reportedUser.photos[0]?.media_url ?? null,
-    },
-
-    reason: report.reason,
-    description: report.description,
-
-    status: report.status,
-    actionTaken: report.actionTaken,
-
-    createdAt: report.createdAt,
-    updatedAt: report.updatedAt,
+export async function getReceivedReportsService(reportedId: string, page: number, limit: number) {
+  const modern = await hasReportFlag();
+  const where: Prisma.UserReportWhereInput = {
+    reportedId, status: modern ? { in: ["VERIFIED", "RESOLVED"] } : "RESOLVED",
   };
-};
-
-
-type GetReportsParams = {
-  status?: string;
-  reason?: string;
-  reporterId?: string;
-  reportedId?: string;
-  page: number;
-  limit: number;
-};
-
-export const getAllUserReportsService = async ({
-  status,
-  reason,
-  reporterId,
-  reportedId,
-  page,
-  limit,
-}: GetReportsParams) => {
-  const safePage = Math.max(page || 1, 1);
-  const safeLimit = Math.min(
-    Math.max(limit || 20, 1),
-    100
-  );
-
-  const skip = (safePage - 1) * safeLimit;
-
-  const where: any = {};
-
-  if (status) {
-    where.status = status;
-  }
-
-  if (reason) {
-    where.reason = {
-      contains: reason,
-      mode: "insensitive",
-    };
-  }
-
-  if (reporterId) {
-    where.reporterId = reporterId;
-  }
-
-  if (reportedId) {
-    where.reportedId = reportedId;
-  }
-
-  const [reports, total] = await Promise.all([
+  const [rows, total] = await prisma.$transaction([
     prisma.userReport.findMany({
-      where,
-
-      include: {
-        reporter: {
-          select: {
-            id: true,
-            full_name: true,
-            email: true,
-            phone_number: true,
-
-            photos: {
-              orderBy: {
-                order: "asc",
-              },
-              take: 1,
-              select: {
-                media_url: true,
-              },
-            },
-          },
-        },
-
-        reportedUser: {
-          select: {
-            id: true,
-            full_name: true,
-            email: true,
-            phone_number: true,
-
-            photos: {
-              orderBy: {
-                order: "asc",
-              },
-              take: 1,
-              select: {
-                media_url: true,
-              },
-            },
-          },
-        },
+      where, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: (page - 1) * limit, take: limit,
+      select: {
+        id: true, description: true, createdAt: true, reason: modern, alsoBlock: modern,
+        reporter: { select: demographicFields },
       },
-
-      orderBy: {
-        createdAt: "desc",
-      },
-
-      skip,
-      take: safeLimit,
     }),
-
-    prisma.userReport.count({
-      where,
-    }),
+    prisma.userReport.count({ where }),
   ]);
-
+  const details = await reportDetails(rows);
   return {
-    count: reports.length,
-
-    pagination: {
-      page: safePage,
-      limit: safeLimit,
-      total,
-      totalPages: Math.ceil(total / safeLimit),
-    },
-
-    data: reports.map((report) => ({
-      id: report.id,
-
-      reporter: {
-        id: report.reporter.id,
-        fullName: report.reporter.full_name,
-        email: report.reporter.email,
-        phoneNumber: report.reporter.phone_number,
-        photo:
-          report.reporter.photos[0]?.media_url ?? null,
-      },
-
-      reportedUser: {
-        id: report.reportedUser.id,
-        fullName: report.reportedUser.full_name,
-        email: report.reportedUser.email,
-        phoneNumber: report.reportedUser.phone_number,
-        photo:
-          report.reportedUser.photos[0]?.media_url ?? null,
-      },
-
-      reason: report.reason,
-      description: report.description,
-
-      status: report.status,
-      actionTaken: report.actionTaken,
-
-      adminNote: report.adminNote,
-      reviewedBy: report.reviewedBy,
-      reviewedAt: report.reviewedAt,
-
-      createdAt: report.createdAt,
-      updatedAt: report.updatedAt,
+    count: rows.length, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    data: rows.map(row => ({
+      reporter: demographics(row.reporter), reportedAt: row.createdAt, status: "VERIFIED",
+      reason: details(row).reason, description: row.description,
     })),
   };
-};
-
-export const getAdminReportByIdService = async (
-  reportId: string
-) => {
-  const report = await prisma.userReport.findUnique({
-    where: {
-      id: reportId,
-    },
-
-    include: {
-      reporter: {
-        select: {
-          id: true,
-          full_name: true,
-          email: true,
-          phone_number: true,
-
-          photos: {
-            orderBy: {
-              order: "asc",
-            },
-            take: 1,
-            select: {
-              media_url: true,
-            },
-          },
-        },
-      },
-
-      reportedUser: {
-        select: {
-          id: true,
-          full_name: true,
-          email: true,
-          phone_number: true,
-
-          photos: {
-            orderBy: {
-              order: "asc",
-            },
-            take: 1,
-            select: {
-              media_url: true,
-            },
-          },
-        },
-      },
-    },
-  });
-
-  if (!report) {
-    throw new Error("Report not found");
-  }
-
-  return {
-    id: report.id,
-
-    reporter: {
-      id: report.reporter.id,
-      fullName: report.reporter.full_name,
-      email: report.reporter.email,
-      phoneNumber: report.reporter.phone_number,
-      photo:
-        report.reporter.photos[0]?.media_url ?? null,
-    },
-
-    reportedUser: {
-      id: report.reportedUser.id,
-      fullName: report.reportedUser.full_name,
-      email: report.reportedUser.email,
-      phoneNumber: report.reportedUser.phone_number,
-      photo:
-        report.reportedUser.photos[0]?.media_url ?? null,
-    },
-
-    reason: report.reason,
-    description: report.description,
-
-    status: report.status,
-    actionTaken: report.actionTaken,
-
-    adminNote: report.adminNote,
-    reviewedBy: report.reviewedBy,
-    reviewedAt: report.reviewedAt,
-
-    createdAt: report.createdAt,
-    updatedAt: report.updatedAt,
-  };
-};
+}
