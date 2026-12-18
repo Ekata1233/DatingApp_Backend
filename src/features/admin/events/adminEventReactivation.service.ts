@@ -14,6 +14,7 @@ import {
   AdminReactivationQuery,
   ReviewReactivationInput,
 } from "./adminEventReactivation.validation";
+import { buildReactivationStatusFilter, resolveEffectiveDateStatus, resolveEventDisplayStatus } from "../../event-partner/events/event.status.helper";
 
 // ======================================================
 // GET ALL REACTIVATION REQUESTS
@@ -21,98 +22,148 @@ import {
 
 // ======================================================
 // GET ALL REACTIVATION REQUESTS
+// ======================================================
+
+// ======================================================
+// GET ALL ADMIN REACTIVATION EVENTS
 // ======================================================
 
 export const getAllAdminReactivationsService = async (
   query: AdminReactivationQuery,
 ) => {
-const {
-  page,
-  limit,
-  status,
-  eventId,
-  eventDateStatus,
-  eventDurationType,
-} = query;
+  const {
+    page,
+    limit,
+    status,
+    eventId,
+    eventDateStatus,
+    eventDurationType,
+  } = query;
+
+  const skip = (page - 1) * limit;
 
   // ======================================================
-  // STEP 1 - BASE FILTER
+  // STEP 1 - COMMON FILTERS
   // ======================================================
 
-const where: Prisma.EventReactivationWhereInput = {
-  event: {
-    is: {
-      isDeleted: false,
-      deletedAt: null,
+  const where: Prisma.EventReactivationWhereInput = {
+    event: {
+      is: {
+        isDeleted: false,
 
-      ...(eventDurationType
-        ? { eventDurationType }
-        : {}),
-    },
-  },
-};
+        deletedAt: null,
 
-  // ======================================================
-  // STEP 2 - REACTIVATION STATUS FILTER
-  // ======================================================
+        // SINGLE DAY / MULTI DAY
 
-  if (status) {
-    where.status = status;
-  } else {
-    // Exclude unsubmitted organizer drafts by default.
-
-    where.status = {
-      not: "DRAFT",
-    };
-  }
-
-  // ======================================================
-  // STEP 3 - ORIGINAL EVENT ID FILTER
-  // ======================================================
-
-  if (eventId) {
-    where.eventId = eventId;
-  }
-
-  // ======================================================
-  // STEP 4 - EVENT DATE STATUS FILTER
-  // ======================================================
-
-  if (eventDateStatus) {
-    where.publishedDates = {
-      some: {
-        status: eventDateStatus,
+        ...(eventDurationType
+          ? {
+              eventDurationType,
+            }
+          : {}),
       },
-    };
-  }
+    },
+
+    // ORIGINAL EVENT ID FILTER
+
+    ...(eventId
+      ? {
+          eventId,
+        }
+      : {}),
+
+    // REACTIVATION STATUS AND DATE STATUS FILTER
+
+    ...buildReactivationStatusFilter(
+      status,
+      eventDateStatus,
+    ),
+  };
 
   // ======================================================
-  // STEP 5 - FETCH REACTIVATIONS AND TOTAL COUNT
+  // STEP 2 - FETCH REACTIVATIONS AND TOTAL COUNT
   // ======================================================
 
-  const [items, total] = await prisma.$transaction([
-    prisma.eventReactivation.findMany({
-      where,
+  const [reactivations, total] =
+    await prisma.$transaction([
+      prisma.eventReactivation.findMany({
+        where,
 
-      include: reactivationInclude,
+        include: reactivationInclude,
 
-      orderBy: [
-        { createdAt: "desc" },
-        { id: "desc" },
-      ],
+        orderBy: [
+          {
+            createdAt: "desc",
+          },
+          {
+            id: "desc",
+          },
+        ],
 
-      skip: (page - 1) * limit,
+        skip,
 
-      take: limit,
-    }),
+        take: limit,
+      }),
 
-    prisma.eventReactivation.count({
-      where,
-    }),
-  ]);
+      prisma.eventReactivation.count({
+        where,
+      }),
+    ]);
 
   // ======================================================
-  // STEP 6 - RETURN RESPONSE
+  // STEP 3 - FORMAT REACTIVATION RESPONSE
+  // ======================================================
+
+  const items = reactivations.map(
+    (reactivation) => {
+      // ACTUAL PUBLISHED EVENT DATES
+
+      const publishedDates =
+        reactivation.publishedDates ?? [];
+
+      // EFFECTIVE EVENT DATE STATUS
+
+      const effectiveDateStatus =
+        resolveEffectiveDateStatus(
+          publishedDates,
+        );
+
+      // DISPLAY STATUS
+
+      const displayStatus =
+        resolveEventDisplayStatus(
+          reactivation.status,
+          publishedDates,
+        );
+
+      return {
+        // KEEP ALL EXISTING RESPONSE FIELDS
+
+        ...reactivation,
+
+        // EVENT DATE STATUS
+
+        eventDateStatus:
+          effectiveDateStatus,
+
+        // FRONTEND DISPLAY STATUS
+
+        displayStatus,
+
+        // ALL UNIQUE EVENT DATE STATUSES
+
+        eventDateStatuses: [
+          ...new Set(
+            publishedDates.map(
+              (date) => date.status,
+            ),
+          ),
+        ],
+      };
+    },
+  );
+
+  // ======================================================
+  // STEP 4 - RETURN RESPONSE WITH PAGINATION
   // ======================================================
 
   return {
@@ -120,11 +171,20 @@ const where: Prisma.EventReactivationWhereInput = {
 
     pagination: {
       page,
+
       limit,
+
       total,
-      totalPages: Math.ceil(total / limit),
-      hasNextPage: page * limit < total,
-      hasPreviousPage: page > 1,
+
+      totalPages: Math.ceil(
+        total / limit,
+      ),
+
+      hasNextPage:
+        page * limit < total,
+
+      hasPreviousPage:
+        page > 1,
     },
   };
 };

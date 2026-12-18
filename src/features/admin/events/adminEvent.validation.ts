@@ -1,15 +1,51 @@
 import { z } from "zod";
 
-export const getAllAdminEventsQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
+import {
+  EventStatus,
+  EventDateStatus,
+  EventDurationType,
+} from "@prisma/client";
 
-  limit: z.coerce.number().int().min(1).max(100).default(20),
+// ======================================================
+// GET ALL ADMIN EVENTS QUERY VALIDATION
+// ======================================================
+
+export const getAllAdminEventsQuerySchema = z.object({
+  page: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .default(1),
+
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .default(20),
+
+  // EVENT STATUS FILTER
+
+  status: z
+    .nativeEnum(EventStatus)
+    .optional(),
+
+  // EVENT DATE STATUS FILTER
+
+  eventDateStatus: z
+    .nativeEnum(EventDateStatus)
+    .optional(),
+
+  // SINGLE DAY / MULTI DAY FILTER
+
+  eventDurationType: z
+    .nativeEnum(EventDurationType)
+    .optional(),
 });
 
 export type GetAllAdminEventsQuery = z.infer<
   typeof getAllAdminEventsQuerySchema
 >;
-
 // ======================================================
 // ADMIN EVENT APPROVE / REJECT VALIDATION
 // ======================================================
