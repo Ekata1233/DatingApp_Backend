@@ -1,3 +1,4 @@
+import { hasVerifiedBusinessProof, verifiedBusinessFilter, verifiedDocuments } from "../../event-partner/onboarding/organizer/organizer-eligibility";
 import { Prisma } from "@prisma/client";
 
 
@@ -367,7 +368,7 @@ export const reviewOrganizerAgreementService =
             },
 
             include: {
-              business: true,
+              business: { include: { registrationDocuments: verifiedDocuments } },
             },
           });
 
@@ -438,11 +439,8 @@ export const reviewOrganizerAgreementService =
             );
           }
 
-          if (
-            agreement.business.gstVerificationStatus !== "VERIFIED" &&
-            agreement.business.panVerificationStatus !== "VERIFIED"
-          ) {
-            throw new AgreementError("Complete GST or PAN verification first", 400);
+          if (!hasVerifiedBusinessProof(agreement.business)) {
+            throw new AgreementError("Complete GST, UDYAM or CIN verification first", 400);
           }
 
           if (
@@ -559,10 +557,7 @@ export const reviewOrganizerAgreementService =
                 id: agreement.businessId,
 
                 status: { in: ["AGREEMENT_PENDING", "ACTIVE"] },
-                OR: [
-                  { gstVerificationStatus: "VERIFIED" },
-                  { panVerificationStatus: "VERIFIED" },
-                ],
+                ...verifiedBusinessFilter,
 
                 legalName:
                   agreement.businessLegalName,

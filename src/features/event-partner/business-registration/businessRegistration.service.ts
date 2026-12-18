@@ -95,7 +95,7 @@ const validateDocumentType = (
     ];
 
     if (
-      !constitution ||
+      constitution !== null &&
       !allowedConstitutions.includes(constitution)
     ) {
       throw new BusinessRegistrationError(

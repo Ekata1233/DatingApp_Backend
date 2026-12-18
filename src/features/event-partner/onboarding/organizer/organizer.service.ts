@@ -1,3 +1,5 @@
+import { normalizeName, organizerNamesMatch, requireOrganizerIdentity, submittedRegistration } from "./organizer-eligibility";
+export { organizerNamesMatch } from "./organizer-eligibility";
 import { createHash, randomBytes, randomUUID } from "crypto";
 
 import { prisma } from "../../../../prisma/prismaClient";
@@ -176,7 +178,12 @@ export const saveOrganizerBusinessDetailsService = async (input: {
           status: true,
           onboardingStep: true,
           gstVerificationStatus: true,
-          panVerificationStatus: true,
+          legalName: true,
+          registrationDocuments: {
+            where: submittedRegistration,
+            select: { status: true, registeredName: true },
+            orderBy: { submittedAt: "desc" },
+          },
         },
       });
       if (!business) {
@@ -196,8 +203,8 @@ export const saveOrganizerBusinessDetailsService = async (input: {
       const hasGst = business.gstVerificationStatus === PartnerVerificationStatus.VERIFIED;
       const now = new Date();
       if (!hasGst) {
-        if (business.panVerificationStatus !== PartnerVerificationStatus.VERIFIED) {
-          throw new OrganizerOnboardingError(409, "Verify GST or business PAN before confirming business details");
+        if (!business.registrationDocuments.length) {
+          throw new OrganizerOnboardingError(409, "Verify GST or submit a UDYAM or CIN document before confirming business details");
         }
         if (input.gstNonRegistrationConsent !== true) {
           throw new OrganizerOnboardingError(400, "Accept the GST non-registration declaration");
@@ -247,6 +254,9 @@ export const saveOrganizerBusinessDetailsService = async (input: {
         data: {
           brandName,
           hasGst,
+          legalName: !hasGst && !business.legalName?.trim()
+            ? business.registrationDocuments.find(doc => doc.status === "VERIFIED")?.registeredName ?? undefined
+            : undefined,
           businessConfirmedAt: now,
           onboardingStep: business.onboardingStep === "BUSINESS_DETAILS" ? "VERIFY_ID" : undefined,
         },
@@ -1011,26 +1021,8 @@ export const saveOrganizerAboutYouService = async (
 };
 
 /* -------------------------------------------------------------------------- */
-/*                            VERIFY PAN SERVICE                              */
+/*                            IDENTITY DETAILS                                */
 /* -------------------------------------------------------------------------- */
-
-const normalizeName = (name: string) =>
-  name.trim().toUpperCase().replace(/\s+/g, " ");
-
-export const organizerNamesMatch = (actual: string, expected: string) => {
-  const actualName = normalizeName(actual);
-  const expectedName = normalizeName(expected);
-  if (actualName === expectedName) {
-    return actualName.length > 0;
-  }
-
-  const actualParts = actualName.split(" ");
-  const expectedParts = expectedName.split(" ");
-  return actualParts.length >= 2 &&
-    expectedParts.length >= 2 &&
-    actualParts[0] === expectedParts[0] &&
-    actualParts[actualParts.length - 1] === expectedParts[expectedParts.length - 1];
-};
 
 export const saveOrganizerIdentityDetails = async (
   partnerId: string,
@@ -1051,8 +1043,6 @@ export const saveOrganizerIdentityDetails = async (
         select: {
           aadhaarStatus: true,
           aadhaarName: true,
-          panStatus: true,
-          panName: true,
           faceStatus: true,
           livenessStatus: true,
         },
@@ -1071,16 +1061,7 @@ export const saveOrganizerIdentityDetails = async (
   
   const name = normalizeName(fullName);
   if (action === "CONTINUE") {
-    const verification = business.verifyId;
-    if (verification?.aadhaarStatus !== "VERIFIED" || !organizerNamesMatch(verification.aadhaarName ?? "", fullName)) {
-      throw new OrganizerOnboardingError(409, "Complete Aadhaar verification for this name");
-    }
-    if (verification.panStatus !== "VERIFIED" || !organizerNamesMatch(verification.panName ?? "", fullName)) {
-      throw new OrganizerOnboardingError(409, "Complete personal PAN verification for this name");
-    }
-    if (verification.faceStatus !== "VERIFIED" || verification.livenessStatus !== "VERIFIED") {
-      throw new OrganizerOnboardingError(409, "Complete live selfie verification");
-    }
+    requireOrganizerIdentity(business.verifyId, fullName);
   }
 
   const representativeChanged = normalizeName(business.representativeName ?? "") !== name ||
