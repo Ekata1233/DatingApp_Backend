@@ -1,11 +1,11 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../../prisma/prismaClient";
 import {
-  reportDetails, profile, profileFields, publicStatus, ReportError, reportFields, legacyStatus, hasReportFlag,
+  demographics, demographicFields, reportDetails, profile, profileFields, publicStatus, ReportError, reportFields, legacyStatus, hasReportFlag,
 } from "../../user/report/report.shared";
 import { ReportQuery, ReviewInput } from "./adminReport.validation";
 
-const contactFields = { ...profileFields, email: true, phone_number: true } as const;
+const contactFields = { ...profileFields, ...demographicFields, account_status: true, email: true, phone_number: true } as const;
 const select = {
   ...reportFields, adminNote: true, reviewedBy: true, reviewedAt: true,
   reporter: { select: contactFields }, reportedUser: { select: contactFields },
@@ -13,7 +13,7 @@ const select = {
 type Row = Prisma.UserReportGetPayload<{ select: typeof select }>;
 
 function contact(user: Row["reporter"]) {
-  return { ...profile(user), email: user.email, phoneNumber: user.phone_number };
+  return { ...profile(user), ...demographics(user), accountStatus: user.account_status, email: user.email, phoneNumber: user.phone_number };
 }
 
 async function present(rows: Row[]) {
@@ -22,6 +22,40 @@ async function present(rows: Row[]) {
     ...row, status: publicStatus[row.status], ...details(row),
     reporter: contact(row.reporter), reportedUser: contact(row.reportedUser),
   }));
+}
+
+export async function getReportedUsers(reporterId: string, page: number, limit: number) {
+  const where = { reporterId };
+  const modern = await hasReportFlag();
+  const [rows, total] = await prisma.$transaction([
+    prisma.userReport.findMany({
+      where,
+      select: {
+        id: true, status: true, createdAt: true, updatedAt: true, reviewedAt: true,
+        // Legacy reasons are unrestricted text, not category codes.
+        reason: modern,
+        reportedUser: { select: profileFields },
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: (page - 1) * limit, take: limit,
+    }),
+    prisma.userReport.count({ where }),
+  ]);
+  return {
+    totalReportedUsers: total,
+    pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    data: rows.map(row => ({
+      ...profile(row.reportedUser),
+      report: {
+        id: row.id,
+        reason: row.reason ?? null,
+        status: publicStatus[row.status],
+        reportedAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        reviewedAt: row.reviewedAt,
+      },
+    })),
+  };
 }
 
 export async function getAllUserReportsService(query: ReportQuery) {
@@ -47,6 +81,22 @@ export async function getAllUserReportsService(query: ReportQuery) {
     count: rows.length, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     data: await present(rows),
   };
+}
+
+export async function getReporterSummary(reportedId: string) {
+  const user = await prisma.user.findUnique({ where: { id: reportedId }, select: { id: true } });
+  if (!user) throw new ReportError(404, "User not found");
+  const groups = await prisma.userReport.groupBy({
+    by: ["status"], where: { reportedId }, _count: { _all: true },
+  });
+  // The unique (reporterId, reportedId) pair guarantees one row per reporter.
+  const statusCounts = { PENDING: 0, UNDER_REVIEW: 0, VERIFIED: 0, REJECTED: 0 };
+  let totalReporters = 0;
+  for (const group of groups) {
+    statusCounts[publicStatus[group.status]] += group._count._all;
+    totalReporters += group._count._all;
+  }
+  return { reportedId: user.id, totalReporters, statusCounts };
 }
 
 export async function getAdminReportByIdService(id: string) {
