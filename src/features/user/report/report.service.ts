@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Prisma } from "@prisma/client";
+import { Prisma, UserReportReason } from "@prisma/client";
 import { prisma } from "../../../prisma/prismaClient";
 import { CreateReportInput } from "./report.validation";
 import {
@@ -89,7 +89,12 @@ export async function getReceivedReportsService(reportedId: string, page: number
   const where: Prisma.UserReportWhereInput = {
     reportedId, status: modern ? { in: ["VERIFIED", "RESOLVED"] } : "RESOLVED",
   };
-  const [rows, total] = await prisma.$transaction([
+  // Only the reason breakdown covers all users and statuses, including legacy text.
+  const globalReasonGroups = prisma.$queryRaw<{ reason: string; count: number }[]>`
+    SELECT reason::text AS reason, COUNT(*)::int AS count
+    FROM "UserReport"
+    GROUP BY reason`;
+  const [rows, total, groups] = await prisma.$transaction([
     prisma.userReport.findMany({
       where, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: (page - 1) * limit, take: limit,
@@ -99,9 +104,22 @@ export async function getReceivedReportsService(reportedId: string, page: number
       },
     }),
     prisma.userReport.count({ where }),
+    globalReasonGroups,
   ]);
+  const reasonCounts: Record<UserReportReason, number> = {
+    FINANCIAL_FRAUD: 0, FAKE_IDENTITY: 0, EMOTIONAL_FRAUD: 0, HARASSMENT: 0, SUSPICIOUS: 0,
+  };
+  for (const { reason, count } of groups) {
+    const key = reason.trim().toUpperCase().replace(/\s+/g, "_");
+    const category = key === "INAPPROPRIATE_MESSAGES" ? "HARASSMENT"
+      : key === "FAKE_PROFILE_OR_CATFISHING" ? "FAKE_IDENTITY" : key;
+    if (Object.prototype.hasOwnProperty.call(reasonCounts, category)) {
+      reasonCounts[category as UserReportReason] += count;
+    }
+  }
   const details = await reportDetails(rows);
   return {
+    totalVerified: total, reasonCounts,
     count: rows.length, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     data: rows.map(row => ({
       reporter: demographics(row.reporter), reportedAt: row.createdAt, status: "VERIFIED",
