@@ -14,7 +14,7 @@ type TicketType = "MEN" | "WOMEN" | "OTHER" | "COUPLE";
 // VALID PAID BOOKING FILTER
 // ======================================================
 
-const paidBookingWhere = {
+export const paidBookingWhere = {
   paymentStatus: "PAID",
 
   status: {
@@ -30,7 +30,7 @@ const paidBookingWhere = {
 // VALID BOOKED TICKET FILTER
 // ======================================================
 
-const bookedTicketWhere = {
+export const bookedTicketWhere = {
   status: {
     in: ["CONFIRMED", "CHECKED_IN", "CHECKED_OUT", "ATTENDED", "NO_SHOW"],
   },

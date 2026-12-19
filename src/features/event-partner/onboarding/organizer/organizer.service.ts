@@ -1,4 +1,4 @@
-import { normalizeName, organizerNamesMatch, requireOrganizerIdentity, submittedRegistration } from "./organizer-eligibility";
+import { advanceToBusinessDetails, normalizeName, organizerNamesMatch, requireOrganizerIdentity, submittedRegistration } from "./organizer-eligibility";
 export { organizerNamesMatch } from "./organizer-eligibility";
 import { createHash, randomBytes, randomUUID } from "crypto";
 
@@ -96,7 +96,7 @@ export const saveOrganizerGstService = async (
     "$3-$2-$1",
   );
   const registeredSince = registrationDate ? new Date(registrationDate) : null;
-  return prisma.businessDetails.update({
+  const saveGst = prisma.businessDetails.update({
     where: {
       id: businessId,
       partnerId,
@@ -107,6 +107,7 @@ export const saveOrganizerGstService = async (
       gstNumber: verification.gstNumber,
       gstStatus: verification.gstStatus,
       gstVerificationStatus: PartnerVerificationStatus.VERIFIED,
+      businessConfirmedAt: new Date(),
       gstVerifiedAt: new Date(verification.verifiedAt),
       legalName: details.legalName,
       tradeName: details.tradeName,
@@ -116,12 +117,17 @@ export const saveOrganizerGstService = async (
       registeredPincode: details.principalAddress?.match(/\b\d{6}\s*$/)?.[0].trim() ?? null,
     },
     select: organizerGstSelect,
-  }).catch((error: unknown) => {
+  });
+  const [saved] = await prisma.$transaction([
+    saveGst,
+    prisma.businessDetails.updateMany(advanceToBusinessDetails(partnerId, businessId)),
+  ]).catch((error: unknown) => {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
       throw new OrganizerOnboardingError(404, "Business not found or access denied");
     }
     throw error;
   });
+  return saved;
 };
 
 // ======================================================
@@ -1029,7 +1035,6 @@ export const saveOrganizerIdentityDetails = async (
   businessId: string,
   fullName: string,
   designation: RepresentativeDesignation,
-  action: "SAVE" | "CONTINUE",
 ) => prisma.$transaction(async (tx) => {
   const business = await tx.businessDetails.findFirst({
     where: { id: businessId, partnerId, partner: { accountStatus: "ACTIVE", deletedAt: null } },
@@ -1060,9 +1065,7 @@ export const saveOrganizerIdentityDetails = async (
   }
   
   const name = normalizeName(fullName);
-  if (action === "CONTINUE") {
-    requireOrganizerIdentity(business.verifyId, fullName);
-  }
+  requireOrganizerIdentity(business.verifyId, fullName);
 
   const representativeChanged = normalizeName(business.representativeName ?? "") !== name ||
     business.designation !== designation;
@@ -1072,7 +1075,7 @@ export const saveOrganizerIdentityDetails = async (
       representativeName: fullName,
       designation,
       isMcaNameMatched: representativeChanged ? null : undefined,
-      onboardingStep: action === "CONTINUE" ? "YOUR_EVENTS" : undefined,
+      onboardingStep: "YOUR_EVENTS",
     },
     select: { id: true, representativeName: true, designation: true, isMcaNameMatched: true, onboardingStep: true },
   });
@@ -1333,12 +1336,33 @@ export const verifyOrganizerFaceService = async (
     throw new PartnerGovernmentIdError(409, "Complete Aadhaar verification first");
   }
 
+  // Check the persisted result so retries also advance an already verified organizer.
+  const advanceVerifiedIdentity = () => prisma.businessDetails.updateMany({
+    where: {
+      id: businessId,
+      partnerId,
+      status: { in: ["DRAFT", "CHANGES_REQUIRED"] },
+      onboardingStep: "BUSINESS_DETAILS",
+      verifyId: { is: {
+        aadhaarReferenceId: verification.aadhaarReferenceId,
+        aadhaarStatus: "VERIFIED",
+        faceStatus: "VERIFIED",
+        livenessStatus: "VERIFIED",
+      } },
+    },
+    data: { onboardingStep: "VERIFY_ID" },
+  });
+
   if (verification.faceStatus === PartnerVerificationStatus.VERIFIED &&
       verification.livenessStatus === PartnerVerificationStatus.VERIFIED) {
-    return prisma.verifyId.findUniqueOrThrow({
-      where: { businessId },
-      select: organizerFaceSelect,
-    });
+    const [verified] = await prisma.$transaction([
+      prisma.verifyId.findUniqueOrThrow({
+        where: { businessId },
+        select: organizerFaceSelect,
+      }),
+      advanceVerifiedIdentity(),
+    ]);
+    return verified;
   }
 
   const attempt = await prisma.partnerGovernmentIdAttempt.findUnique({
@@ -1372,7 +1396,7 @@ export const verifyOrganizerFaceService = async (
     throw new PartnerGovernmentIdError(502, "Unable to store the selfie");
   });
 
-  const saved = await prisma.verifyId.update({
+  const saveFace = prisma.verifyId.update({
     where: {
       businessId,
       aadhaarStatus: PartnerVerificationStatus.VERIFIED,
@@ -1401,7 +1425,12 @@ export const verifyOrganizerFaceService = async (
       livenessFailureReason: null,
     },
     select: organizerFaceSelect,
-  }).catch(async (error: unknown) => {
+  });
+
+  const [saved] = await prisma.$transaction([
+    saveFace,
+    advanceVerifiedIdentity(),
+  ]).catch(async (error: unknown) => {
     await imagekit.deleteFile(fileId).catch(() => {
       console.error("Unable to delete an unsaved organizer selfie");
     });

@@ -4,6 +4,8 @@ import type { UploadedFile } from "express-fileupload";
 
 import { prisma } from "../../../prisma/prismaClient";
 
+import { advanceToBusinessDetails } from "../onboarding/organizer/organizer-eligibility";
+
 import {
   BusinessRegistrationError,
   RegistrationOrganizer,
@@ -275,6 +277,12 @@ export const submitRegistrationDocumentService = async (
         documentId = created.id;
       }
 
+      if (input.documentType === "CIN" || input.documentType === "UDYAM") {
+        await tx.businessDetails.updateMany(
+          advanceToBusinessDetails(organizer.partnerId, organizer.businessId),
+        );
+      }
+
       // Synchronize existing MCA verification
 
       if (
@@ -304,8 +312,13 @@ export const submitRegistrationDocumentService = async (
 
             isMcaNameMatched: null,
 
-            businessConfirmedAt: null,
+            businessConfirmedAt: input.documentType === "CIN" ? new Date() : null,
           },
+        });
+      } else if (input.documentType === "UDYAM") {
+        await tx.businessDetails.update({
+          where: { id: organizer.businessId, partnerId: organizer.partnerId },
+          data: { businessConfirmedAt: new Date() },
         });
       }
 
