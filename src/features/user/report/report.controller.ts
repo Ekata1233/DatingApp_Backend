@@ -1,5 +1,4 @@
 import { Request, Response } from "express";
-import { ReportError } from "./report.shared";
 import { receivedQuery, createUserReportValidation, reportIdSchema } from "./report.validation";
 import { getReceivedReportsService, createUserReportService, getMyReportByIdService, getMyReportsService } from "./report.service";
 
@@ -24,9 +23,6 @@ export async function getMyReportByIdController(req: Request, res: Response) {
 
 export async function receivedReports(req: Request, res: Response) {
   const reportedId = reportIdSchema.parse(req.params.userId).toLowerCase();
-  if (reportedId !== userId(req).toLowerCase()) {
-    throw new ReportError(403, "You can only view reports about yourself");
-  }
   const { page, limit } = receivedQuery.parse(req.query);
   const result = await getReceivedReportsService(reportedId, page, limit);
   res.json({ success: true, ...result });
