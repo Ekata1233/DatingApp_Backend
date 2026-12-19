@@ -74,6 +74,7 @@ import * as paymentService from "./payment.service";
 
 
 import { Request, Response } from "express";
+import { PendingEventPaymentError } from "./event-payment-window";
 
 import {
   createPaymentOrderService,
@@ -147,6 +148,9 @@ export const createPaymentOrderController =
         data: result,
       });
     } catch (error: any) {
+      if (error instanceof PendingEventPaymentError) {
+        return res.status(409).json(error.response());
+      }
       console.error(
         "CREATE PAYMENT ERROR:",
         error,

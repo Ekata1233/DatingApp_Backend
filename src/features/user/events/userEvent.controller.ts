@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from "express";
 
 import { ZodError } from "zod";
+import { PendingEventPaymentError } from "../../payment/event-payment-window";
 
 import {
   calculateEventCheckoutSchema,
@@ -415,6 +416,9 @@ export const calculateEventCheckoutController =
       });
 
     } catch (error: any) {
+      if (error instanceof PendingEventPaymentError) {
+        return res.status(409).json(error.response());
+      }
       console.error(
         "[EVENT CHECKOUT] Error:",
         error,

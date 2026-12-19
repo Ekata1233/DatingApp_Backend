@@ -1,5 +1,7 @@
 
 import { EventVisibility, Prisma } from "@prisma/client";
+import { eventPaymentWindowMs, PendingEventPaymentError } from "../../payment/event-payment-window";
+import { expireUnpaidEventBookings } from "../../payment/event-booking-expiry";
 
 import {
   GetUserEventsQuery,
@@ -2290,6 +2292,24 @@ export const calculateEventCheckoutWithTx = async (
   // STEP 6 - CHECK MAXIMUM TICKETS PER PERSON
   // ==================================================
 
+  const pendingBooking = await tx.eventBooking.findFirst({
+    where: {
+      userId, eventId, eventDateId,
+      status: { in: ["PENDING", "PAYMENT_PENDING"] },
+      paymentStatus: { in: ["UNPAID", "PROCESSING"] },
+      cancelledAt: null,
+      expiredAt: null,
+      createdAt: { gt: new Date(now.getTime() - eventPaymentWindowMs) },
+      // Older bookings have no stored expiry. Resume uses the same ten-minute limit.
+      OR: [{ expiresAt: { gt: now } }, { expiresAt: null }],
+    },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true, bookingNumber: true, totalAmount: true, ticketCount: true,
+      createdAt: true, expiresAt: true,
+    },
+  });
+
   const existingUserTicketCount =
     await tx.eventBookingTicket.count({
       where: {
@@ -2324,6 +2344,19 @@ export const calculateEventCheckoutWithTx = async (
       requestedTicketCount >
     event.maxTicketsPerPerson
   ) {
+    if (pendingBooking && requestedTicketCount <= event.maxTicketsPerPerson) {
+      throw new PendingEventPaymentError({
+        bookingId: pendingBooking.id,
+        bookingNumber: pendingBooking.bookingNumber,
+        totalAmount: pendingBooking.totalAmount.toNumber(),
+        ticketCount: pendingBooking.ticketCount,
+        expiresAt: new Date(Math.min(
+          pendingBooking.createdAt.getTime() + eventPaymentWindowMs,
+          pendingBooking.expiresAt?.getTime() ?? Infinity,
+          eventDate.startDateTime.getTime(),
+        )),
+      });
+    }
     throw new Error(
       `Maximum ${event.maxTicketsPerPerson} ticket(s) allowed per person for this event date`,
     );
@@ -2760,6 +2793,7 @@ export const calculateEventCheckout = async (
   tickets: TicketInput[],
   couponCode?: string,
 ) => {
+  await expireUnpaidEventBookings(eventDateId);
   return prisma.$transaction(
     async (tx) => {
       return calculateEventCheckoutWithTx(
