@@ -639,6 +639,8 @@ export const getSingleUser = async (id: string, currentUserId?: string) => {
     // ---------------------------------
     id: user.id,
     full_name: user.full_name,
+    email: user.email,
+    phone_number: user.phone_number,
 
     birth_date: formatBirthDate(user.birth_date),
 
