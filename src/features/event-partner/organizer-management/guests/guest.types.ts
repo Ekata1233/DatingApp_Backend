@@ -26,6 +26,7 @@ export interface GetGuestListParams {
 
 export interface GuestListCounts {
   all: number;
+  bookedTickets: number;
   booked: number;
   checkedIn: number;
   notArrived: number;
