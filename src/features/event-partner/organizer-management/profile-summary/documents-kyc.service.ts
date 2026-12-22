@@ -1,27 +1,14 @@
 import { prisma } from "../../../../prisma/prismaClient";
-import { decryptText } from "../../../../utils/encryption";
 
 function check(status: string = "NOT_STARTED") {
   return { status, isVerified: status === "VERIFIED" || status === "APPROVED" };
-}
-
-function businessPan(encrypted: string | null, lastFour: string | null) {
-  if (encrypted) {
-    try {
-      return decryptText(encrypted);
-    } catch {
-      // Older records may only have a usable suffix.
-    }
-  }
-  return lastFour ? `******${lastFour}` : null;
 }
 
 export async function getOrganizerDocumentsKyc(partnerId: string, businessId: string) {
   const business = await prisma.businessDetails.findFirst({
     where: { id: businessId, partnerId },
     select: {
-      legalName: true, panName: true, panNumberEncrypted: true, panLastFour: true,
-      panVerificationStatus: true, gstNumber: true, gstStatus: true, gstVerificationStatus: true,
+      gstNumber: true, gstStatus: true, gstVerificationStatus: true,
       registrationType: true, constitution: true, mcaVerificationStatus: true,
       registrationDocuments: {
         orderBy: { submittedAt: "desc" },
@@ -29,8 +16,7 @@ export async function getOrganizerDocumentsKyc(partnerId: string, businessId: st
       },
       verifyId: {
         select: {
-          aadhaarStatus: true, aadhaarLastFour: true, panStatus: true, panLastFour: true,
-          isPanNameMatched: true, faceStatus: true, livenessStatus: true,
+          aadhaarStatus: true, aadhaarLastFour: true, faceStatus: true, livenessStatus: true,
         },
       },
       bankDetails: {
@@ -53,14 +39,7 @@ export async function getOrganizerDocumentsKyc(partnerId: string, businessId: st
   const udyam = business.registrationDocuments.find(doc => doc.documentType === "UDYAM");
   const face = identity?.faceStatus ?? "NOT_STARTED";
   const liveness = identity?.livenessStatus ?? "NOT_STARTED";
-  const normalize = (name: string) => name.trim().replace(/\s+/g, " ").toUpperCase();
   const documents = [
-    {
-      key: "BUSINESS_PAN", label: "Business PAN", ...check(business.panVerificationStatus),
-      number: businessPan(business.panNumberEncrypted, business.panLastFour),
-      isNameMatched: business.panName && business.legalName
-        ? normalize(business.panName) === normalize(business.legalName) : null,
-    },
     {
       key: "GSTIN", label: "GSTIN", ...check(business.gstVerificationStatus),
       number: business.gstNumber, gstStatus: business.gstStatus,
@@ -76,10 +55,6 @@ export async function getOrganizerDocumentsKyc(partnerId: string, businessId: st
     {
       key: "AADHAAR", label: "Aadhaar", ...check(identity?.aadhaarStatus),
       lastFour: identity?.aadhaarLastFour ?? null,
-    },
-    {
-      key: "PERSONAL_PAN", label: "Personal PAN", ...check(identity?.panStatus),
-      lastFour: identity?.panLastFour ?? null, isNameMatched: identity?.isPanNameMatched ?? null,
     },
     {
       key: "LIVE_SELFIE", label: "Live selfie", ...check(face === "VERIFIED" ? liveness : face),
