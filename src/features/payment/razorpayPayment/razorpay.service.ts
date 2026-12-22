@@ -825,6 +825,12 @@ export async function finalizeRazorpayPayment(
               throw new Error("Payment ID mismatch");
             }
 
+            // Older webhooks could mark a wallet payment complete without a deposit.
+            // The handler checks for an existing successful top-up by payment ID.
+            if (payment.purpose === PaymentPurpose.WALLET) {
+              await fulfillWalletTopup(tx, payment);
+            }
+
             return {
               payment,
               alreadyProcessed: true,

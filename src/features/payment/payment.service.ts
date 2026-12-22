@@ -2827,6 +2827,13 @@ export const handleRazorpayWebhookService = async (
         };
       }
 
+      if (payment.purpose === PaymentPurpose.WALLET) {
+        // Load lazily because the Razorpay service also imports booking helpers here.
+        const { finalizeRazorpayPayment } = await import("./razorpayPayment/razorpay.service");
+        const result = await finalizeRazorpayPayment(paymentEntity.order_id, paymentEntity.id);
+        return { success: true, alreadyProcessed: result.alreadyProcessed };
+      }
+
       if (payment.status === PaymentStatus.COMPLETED) {
         return {
           success: true,
