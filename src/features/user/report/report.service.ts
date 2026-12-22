@@ -89,10 +89,11 @@ export async function getReceivedReportsService(reportedId: string, page: number
   const where: Prisma.UserReportWhereInput = {
     reportedId, status: modern ? { in: ["VERIFIED", "RESOLVED"] } : "RESOLVED",
   };
-  // Only the reason breakdown covers all users and statuses, including legacy text.
-  const globalReasonGroups = prisma.$queryRaw<{ reason: string; count: number }[]>`
+  // Count all statuses for this reported user across all pages.
+  const reasonGroups = prisma.$queryRaw<{ reason: string; count: number }[]>`
     SELECT reason::text AS reason, COUNT(*)::int AS count
     FROM "UserReport"
+    WHERE "reportedId" = ${reportedId}::uuid
     GROUP BY reason`;
   const [rows, total, groups] = await prisma.$transaction([
     prisma.userReport.findMany({
@@ -104,7 +105,7 @@ export async function getReceivedReportsService(reportedId: string, page: number
       },
     }),
     prisma.userReport.count({ where }),
-    globalReasonGroups,
+    reasonGroups,
   ]);
   const reasonCounts: Record<UserReportReason, number> = {
     FINANCIAL_FRAUD: 0, FAKE_IDENTITY: 0, EMOTIONAL_FRAUD: 0, HARASSMENT: 0, SUSPICIOUS: 0,
