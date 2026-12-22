@@ -33,9 +33,7 @@ const googleCredentials = JSON.parse(
 
 const googleAuth = new google.auth.GoogleAuth({
   credentials: googleCredentials,
-  scopes: [
-    "https://www.googleapis.com/auth/androidpublisher",
-  ],
+  scopes: ["https://www.googleapis.com/auth/androidpublisher"],
 });
 
 const androidPublisher = google.androidpublisher({
@@ -47,11 +45,10 @@ export const verifyGooglePurchase = async (
   purchaseToken: string,
   expectedProductId: string,
 ): Promise<VerifiedStorePurchase> => {
-  const response =
-    await androidPublisher.purchases.subscriptionsv2.get({
-      packageName: process.env.GOOGLE_PLAY_PACKAGE_NAME!,
-      token: purchaseToken,
-    });
+  const response = await androidPublisher.purchases.subscriptionsv2.get({
+    packageName: process.env.GOOGLE_PLAY_PACKAGE_NAME!,
+    token: purchaseToken,
+  });
 
   const subscription = response.data;
 
@@ -60,9 +57,7 @@ export const verifyGooglePurchase = async (
   );
 
   if (!lineItem) {
-    throw new Error(
-      "Google Play product does not match selected package",
-    );
+    throw new Error("Google Play product does not match selected package");
   }
 
   const state = subscription.subscriptionState;
@@ -76,9 +71,7 @@ export const verifyGooglePurchase = async (
   ];
 
   if (!state || !allowedStates.includes(state)) {
-    throw new Error(
-      `Google Play subscription is not eligible: ${state}`,
-    );
+    throw new Error(`Google Play subscription is not eligible: ${state}`);
   }
 
   if (!lineItem.expiryTime) {
@@ -87,10 +80,7 @@ export const verifyGooglePurchase = async (
 
   const expiryDate = new Date(lineItem.expiryTime);
 
-  if (
-    Number.isNaN(expiryDate.getTime()) ||
-    expiryDate <= new Date()
-  ) {
+  if (Number.isNaN(expiryDate.getTime()) || expiryDate <= new Date()) {
     throw new Error("Google Play subscription expired");
   }
 
@@ -104,8 +94,7 @@ export const verifyGooglePurchase = async (
     throw new Error("Invalid Google Play purchase date");
   }
 
-  const transactionId =
-    lineItem.latestSuccessfulOrderId
+  const transactionId = lineItem.latestSuccessfulOrderId;
 
   if (!transactionId) {
     throw new Error("Google Play order ID missing");
@@ -117,12 +106,9 @@ export const verifyGooglePurchase = async (
     transactionId,
     purchaseDate,
     expiryDate,
-    autoRenew:
-      lineItem.autoRenewingPlan?.autoRenewEnabled === true,
+    autoRenew: lineItem.autoRenewingPlan?.autoRenewEnabled === true,
     storeStatus: state,
-    environment: subscription.testPurchase
-      ? "TEST"
-      : "PRODUCTION",
+    environment: subscription.testPurchase ? "TEST" : "PRODUCTION",
     rawResponse: subscription,
   };
 };
@@ -274,10 +260,9 @@ export const verifyGooglePurchase = async (
 //     : new Error("Apple subscription verification failed");
 // };
 
-
- // ==========================================
- // APPLE APP STORE
- // ==========================================
+// ==========================================
+// APPLE APP STORE
+// ==========================================
 
 const getAppleConfig = () => {
   const {
@@ -296,28 +281,20 @@ const getAppleConfig = () => {
     !APPLE_ISSUER_ID ||
     !APPLE_BUNDLE_ID
   ) {
-    throw new Error(
-      "Apple App Store purchase verification is not configured"
-    );
+    throw new Error("Apple App Store purchase verification is not configured");
   }
 
   const applePrivateKey = Buffer.from(
     APPLE_PRIVATE_KEY_BASE64,
-    "base64"
+    "base64",
   ).toString("utf8");
 
-  const appleRootCertificates = readdirSync(
-    APPLE_ROOT_CA_PATH
-  )
+  const appleRootCertificates = readdirSync(APPLE_ROOT_CA_PATH)
     .filter((file) => file.endsWith(".cer"))
-    .map((file) =>
-      readFileSync(join(APPLE_ROOT_CA_PATH, file))
-    );
+    .map((file) => readFileSync(join(APPLE_ROOT_CA_PATH, file)));
 
   if (!appleRootCertificates.length) {
-    throw new Error(
-      "No Apple root certificates found"
-    );
+    throw new Error("No Apple root certificates found");
   }
 
   return {
@@ -332,19 +309,19 @@ const getAppleConfig = () => {
 
 const createAppleClient = (
   environment: Environment,
-  config: ReturnType<typeof getAppleConfig>
+  config: ReturnType<typeof getAppleConfig>,
 ) =>
   new AppStoreServerAPIClient(
     config.applePrivateKey,
     config.keyId,
     config.issuerId,
     config.bundleId,
-    environment
+    environment,
   );
 
 const createAppleVerifier = (
   environment: Environment,
-  config: ReturnType<typeof getAppleConfig>
+  config: ReturnType<typeof getAppleConfig>,
 ) => {
   if (
     environment === Environment.PRODUCTION &&
@@ -352,9 +329,7 @@ const createAppleVerifier = (
       !Number.isFinite(Number(config.appId)) ||
       Number(config.appId) <= 0)
   ) {
-    throw new Error(
-      "APPLE_APP_ID is required for production verification"
-    );
+    throw new Error("APPLE_APP_ID is required for production verification");
   }
 
   return new SignedDataVerifier(
@@ -362,15 +337,13 @@ const createAppleVerifier = (
     true,
     environment,
     config.bundleId,
-    environment === Environment.PRODUCTION
-      ? Number(config.appId)
-      : undefined
+    environment === Environment.PRODUCTION ? Number(config.appId) : undefined,
   );
 };
 
 export const verifyApplePurchase = async (
   transactionId: string,
-  expectedProductId: string
+  expectedProductId: string,
 ): Promise<VerifiedStorePurchase> => {
   // Apple credentials are loaded only when
   // an iOS purchase verification is requested.
@@ -378,30 +351,16 @@ export const verifyApplePurchase = async (
 
   let lastError: unknown;
 
-  for (const environment of [
-    Environment.PRODUCTION,
-    Environment.SANDBOX,
-  ]) {
+  for (const environment of [Environment.PRODUCTION, Environment.SANDBOX]) {
     try {
-      const client = createAppleClient(
-        environment,
-        config
-      );
+      const client = createAppleClient(environment, config);
 
-      const verifier = createAppleVerifier(
-        environment,
-        config
-      );
+      const verifier = createAppleVerifier(environment, config);
 
-      const response =
-        await client.getAllSubscriptionStatuses(
-          transactionId
-        );
+      const response = await client.getAllSubscriptionStatuses(transactionId);
 
-      const transactions = (
-        response.data ?? []
-      ).flatMap(
-        (group) => group.lastTransactions ?? []
+      const transactions = (response.data ?? []).flatMap(
+        (group) => group.lastTransactions ?? [],
       );
 
       for (const item of transactions) {
@@ -409,10 +368,9 @@ export const verifyApplePurchase = async (
           continue;
         }
 
-        const tx =
-          await verifier.verifyAndDecodeTransaction(
-            item.signedTransactionInfo
-          );
+        const tx = await verifier.verifyAndDecodeTransaction(
+          item.signedTransactionInfo,
+        );
 
         if (tx.productId !== expectedProductId) {
           continue;
@@ -427,44 +385,63 @@ export const verifyApplePurchase = async (
           continue;
         }
 
-        const expiryDate = new Date(
-          tx.expiresDate
-        );
+        // ==========================================
+        // SUBSCRIPTION STATUS VALIDATION
+        // ==========================================
 
-        const purchaseDate = new Date(
-          tx.purchaseDate
-        );
+        const purchaseDate = new Date(tx.purchaseDate);
 
-        const eligibleStatus =
-          item.status === 1 ||
-          item.status === 4;
-
-        if (
-          !eligibleStatus ||
-          tx.revocationDate ||
-          expiryDate <= new Date()
-        ) {
-          continue;
-        }
+        let expiryDate = new Date(tx.expiresDate);
 
         let autoRenew = false;
 
-        if (item.signedRenewalInfo) {
-          const renewal =
-            await verifier.verifyAndDecodeRenewalInfo(
-              item.signedRenewalInfo
-            );
+        const renewal = item.signedRenewalInfo
+          ? await verifier.verifyAndDecodeRenewalInfo(item.signedRenewalInfo)
+          : null;
 
-          autoRenew =
-            renewal.autoRenewStatus === 1;
+        if (renewal) {
+          autoRenew = renewal.autoRenewStatus === 1;
+        }
+
+        // ==========================================
+        // REVOKED SUBSCRIPTION
+        // ==========================================
+
+        if (tx.revocationDate) {
+          continue;
+        }
+
+        // ==========================================
+        // BILLING GRACE PERIOD
+        // ==========================================
+
+        if (item.status === 4) {
+          if (!renewal?.gracePeriodExpiresDate) {
+            continue;
+          }
+
+          expiryDate = new Date(renewal.gracePeriodExpiresDate);
+        }
+
+        // ==========================================
+        // ACTIVE SUBSCRIPTION VALIDATION
+        // ==========================================
+
+        const eligibleStatus = item.status === 1 || item.status === 4;
+
+        if (
+          !eligibleStatus ||
+          !Number.isFinite(expiryDate.getTime()) ||
+          expiryDate.getTime() <= Date.now()
+        ) {
+          continue;
         }
 
         return {
           platform: "IOS",
           productId: expectedProductId,
           transactionId: tx.transactionId,
-          originalTransactionId:
-            tx.originalTransactionId,
+          originalTransactionId: tx.originalTransactionId,
           purchaseDate,
           expiryDate,
           autoRenew,
@@ -477,9 +454,7 @@ export const verifyApplePurchase = async (
         };
       }
 
-      throw new Error(
-        "No eligible Apple subscription for this product"
-      );
+      throw new Error("No eligible Apple subscription for this product");
     } catch (error) {
       lastError = error;
 
@@ -499,7 +474,5 @@ export const verifyApplePurchase = async (
 
   throw lastError instanceof Error
     ? lastError
-    : new Error(
-        "Apple subscription verification failed"
-      );
+    : new Error("Apple subscription verification failed");
 };

@@ -902,6 +902,12 @@ export const getFeedService = async ({
         AND u.account_status = 'ACTIVE'::"AccountStatus"
         AND u.onboarding_completed = TRUE
         AND u.id <> ${userId}::uuid
+        AND NOT EXISTS (
+          SELECT 1
+          FROM "UserPrivacySettings" ups
+          WHERE ups."userId" = u.id
+            AND ups."ghostMode" = TRUE
+        )
       
 AND (
   CASE
