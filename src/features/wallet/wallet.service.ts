@@ -18,6 +18,7 @@ import {
   verifyWalletGooglePurchase,
 } from "./walletGooglePlay.provider";
 import { createHash } from "node:crypto";
+import { creditAppleWallet } from "./walletApple.service";
 const generateWalletTransactionId = (
   id: string,
   createdAt: Date,
@@ -358,6 +359,8 @@ const WALLET_PRODUCTS: Record<string, number> = {
 // ==========================================
 
 export const addMoneyToWalletService = async (data: AddMoneyData) => {
+  if (data.platform === "ios") return creditAppleWallet(data);
+
   const { userId, amount, productId, orderId, purchaseToken } = data;
 
   // ------------------------------------------
