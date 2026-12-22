@@ -109,7 +109,12 @@ import eventCancellationRoutes from "../features/event-partner/events/eventCance
 import supportContactRoutes from "../features/event-partner/support-contact/partnerSupportContact.routes"
 
 
+import withdrawalRoutes from "../features/wallet/withdrawal/withdrawal.routes";
+import adminWithdrawalRoutes from "../features/admin/withdrawal/withdrawal.routes";
+
 const router = Router();
+router.use("/user/wallet/withdrawal", withdrawalRoutes);
+router.use("/admin/wallet-withdrawals", adminWithdrawalRoutes);
 
 router.use("/interested-in", interestRoutes);
 router.use("/sexual-orientation", sexualOrientationRoutes)
