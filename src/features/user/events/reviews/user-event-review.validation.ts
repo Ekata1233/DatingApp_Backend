@@ -17,6 +17,6 @@ export const eventReviewBodySchema = z.strictObject({
 
 export const organizerReviewBodySchema = z.strictObject({
   ...ratingFields,
-  comment: z.string().trim().min(1).max(2000).optional(),
+  comment: z.string().trim().min(3).max(500).optional(),
   isAnonymous: z.boolean().optional(),
 });
