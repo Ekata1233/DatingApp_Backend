@@ -8,7 +8,8 @@ type FeedRow = Pick<OrganizerNotification, "id" | "type" | "title" | "body" | "d
 
 export async function listNotifications(scope: NotificationScope, { page, limit }: NotificationPage) {
   const recentSince = new Date(Date.now() - 24 * 60 * 60 * 1000);
-  const rows = await prisma.$queryRaw<FeedRow[]>`
+  type ResultRow = { unreadmsgcount: number } & (FeedRow | { id: null });
+  const result = await prisma.$queryRaw<ResultRow[]>`
     WITH scoped AS (
       SELECT *, CASE
         WHEN "type" = 'BOOKING_CONFIRMED' AND "readAt" IS NULL AND "createdAt" >= ${recentSince}
@@ -22,15 +23,31 @@ export async function listNotifications(scope: NotificationScope, { page, limit 
       SELECT array_agg("id"::text ORDER BY "createdAt" DESC, "id" DESC) AS ids
       FROM scoped
       GROUP BY group_key
+    ),
+    feed AS (
+      SELECT n."id", n."type"::text AS "type", n."title", n."body", n."data", n."readAt", n."createdAt", g.ids AS "notificationIds"
+      FROM grouped g
+      JOIN scoped n ON n."id" = g.ids[1]::uuid
     )
-    SELECT n."id", n."type"::text AS "type", n."title", n."body", n."data", n."readAt", n."createdAt", g.ids AS "notificationIds"
-    FROM grouped g
-    JOIN scoped n ON n."id" = g.ids[1]::uuid
-    ORDER BY n."createdAt" DESC, n."id" DESC
-    LIMIT ${limit + 1} OFFSET ${(page - 1) * limit}
+    SELECT totals.unreadmsgcount, p.*
+    FROM (SELECT COUNT(*)::int AS unreadmsgcount FROM feed WHERE "readAt" IS NULL) totals
+    LEFT JOIN (
+      SELECT * FROM feed
+      ORDER BY "createdAt" DESC, "id" DESC
+      LIMIT ${limit + 1} OFFSET ${(page - 1) * limit}
+    ) p ON TRUE
+    ORDER BY p."createdAt" DESC, p."id" DESC
   `;
 
+  // The left join preserves the total even when the requested page is empty.
+  const rows = result.flatMap((entry) => {
+    if (entry.id === null) return [];
+    const { unreadmsgcount, ...row } = entry;
+    return [row];
+  });
+
   return {
+    unreadmsgcount: result[0]?.unreadmsgcount ?? 0,
     items: rows.slice(0, limit).map((row) => {
       const bookingCount = row.type === "BOOKING_CONFIRMED" ? row.notificationIds.length : null;
       const data = objectData(row.data);

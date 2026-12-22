@@ -345,6 +345,7 @@ export const getGuestListService = async (params: GetGuestListParams) => {
 
   const [
     allCount,
+    bookedTicketCount,
     bookedCount,
     checkedInCount,
     notArrivedCount,
@@ -356,6 +357,12 @@ export const getGuestListService = async (params: GetGuestListParams) => {
   ] = await prisma.$transaction(
     [
       prisma.eventBooking.count({ where: allWhere }),
+      prisma.eventBookingTicket.count({
+        where: {
+          ...bookedTicketWhere,
+          booking: { ...bookedWhere, refundStatus: { not: "REFUNDED" } },
+        },
+      }),
       prisma.eventBooking.count({ where: bookedWhere }),
       prisma.eventBooking.count({ where: checkedInWhere }),
       prisma.eventBooking.count({ where: notArrivedWhere }),
@@ -560,6 +567,7 @@ export const getGuestListService = async (params: GetGuestListParams) => {
 
     counts: {
       all: allCount,
+      bookedTickets: bookedTicketCount,
       booked: bookedCount,
       checkedIn: checkedInCount,
       notArrived: notArrivedCount,

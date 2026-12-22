@@ -1312,8 +1312,8 @@ export const getPublicTrustScoreService = async (
       id: profileUserId,
 
       // Keep inactive accounts hidden.
-      account_status: "ACTIVE",
-      deleted_at: null,
+      // account_status: "ACTIVE",
+      // deleted_at: null,
     },
 
     select: {
