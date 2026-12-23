@@ -35,6 +35,19 @@ async function verifyPurchase(data: AppleTopUp) {
   const { signedTransactionInfo } = await client.getTransactionInfo(data.transactionId);
   if (!signedTransactionInfo) throw new Error("Missing signed Apple transaction");
   const tx = await verifier.verifyAndDecodeTransaction(signedTransactionInfo);
+  console.table({
+    transactionIdMatch: tx.transactionId === data.transactionId,
+    productIdMatch: tx.productId === data.productId,
+    appAccountTokenPresent: !!tx.appAccountToken,
+    appAccountTokenMatch:
+      tx.appAccountToken?.toLowerCase() === data.userId.toLowerCase(),
+    typeMatch: tx.type === Type.CONSUMABLE,
+    quantityMatch: tx.quantity === 1,
+    notRevoked: tx.revocationDate == null,
+    environmentMatch: tx.environment === environment,
+    bundleIdMatch: tx.bundleId === config.bundleId,
+  });
+
   if (
     tx.transactionId !== data.transactionId ||
     tx.productId !== data.productId ||
