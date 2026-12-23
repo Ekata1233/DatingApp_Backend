@@ -37,11 +37,9 @@ export const getLifestyle = async (
   const cachedData = await redis.get<ILifestyle[]>(cacheKey);
 
   if (cachedData) {
-    console.log(`✅ Cache Hit: ${cacheKey}`);
     return cachedData;
   }
 
-  console.log(`📦 Cache Miss: ${cacheKey}`);
 
   // 2. Fetch from MongoDB
   let data: ILifestyle[];

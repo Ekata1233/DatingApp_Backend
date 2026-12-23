@@ -2007,6 +2007,15 @@ model Wallet {
   withdrawals  WalletWithdrawal[]
 }
 
+model WalletApplePurchase {
+  transactionId       String   @id
+  walletTransactionId String   @unique @db.Uuid
+  userId              String   @db.Uuid
+  productId           String
+  environment         String
+  createdAt           DateTime @default(now())
+}
+
 model WalletGooglePlayPurchase {
   id                  String   @id @default(uuid()) @db.Uuid
   userId              String   @db.Uuid

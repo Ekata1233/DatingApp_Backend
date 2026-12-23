@@ -1,11 +1,6 @@
 import { google } from "googleapis";
-import {
-  AppStoreServerAPIClient,
-  Environment,
-  SignedDataVerifier,
-} from "@apple/app-store-server-library";
-import { readFileSync, readdirSync } from "fs";
-import { join } from "path";
+import { Environment } from "@apple/app-store-server-library";
+import { getAppleConfig, createAppleClient, createAppleVerifier } from "./appleStore";
 
 export interface VerifiedStorePurchase {
   platform: "ANDROID" | "IOS";
@@ -264,83 +259,6 @@ export const verifyGooglePurchase = async (
 // APPLE APP STORE
 // ==========================================
 
-const getAppleConfig = () => {
-  const {
-    APPLE_PRIVATE_KEY_BASE64,
-    APPLE_ROOT_CA_PATH,
-    APPLE_KEY_ID,
-    APPLE_ISSUER_ID,
-    APPLE_BUNDLE_ID,
-    APPLE_APP_ID,
-  } = process.env;
-
-  if (
-    !APPLE_PRIVATE_KEY_BASE64 ||
-    !APPLE_ROOT_CA_PATH ||
-    !APPLE_KEY_ID ||
-    !APPLE_ISSUER_ID ||
-    !APPLE_BUNDLE_ID
-  ) {
-    throw new Error("Apple App Store purchase verification is not configured");
-  }
-
-  const applePrivateKey = Buffer.from(
-    APPLE_PRIVATE_KEY_BASE64,
-    "base64",
-  ).toString("utf8");
-
-  const appleRootCertificates = readdirSync(APPLE_ROOT_CA_PATH)
-    .filter((file) => file.endsWith(".cer"))
-    .map((file) => readFileSync(join(APPLE_ROOT_CA_PATH, file)));
-
-  if (!appleRootCertificates.length) {
-    throw new Error("No Apple root certificates found");
-  }
-
-  return {
-    applePrivateKey,
-    appleRootCertificates,
-    keyId: APPLE_KEY_ID,
-    issuerId: APPLE_ISSUER_ID,
-    bundleId: APPLE_BUNDLE_ID,
-    appId: APPLE_APP_ID,
-  };
-};
-
-const createAppleClient = (
-  environment: Environment,
-  config: ReturnType<typeof getAppleConfig>,
-) =>
-  new AppStoreServerAPIClient(
-    config.applePrivateKey,
-    config.keyId,
-    config.issuerId,
-    config.bundleId,
-    environment,
-  );
-
-const createAppleVerifier = (
-  environment: Environment,
-  config: ReturnType<typeof getAppleConfig>,
-) => {
-  if (
-    environment === Environment.PRODUCTION &&
-    (!config.appId ||
-      !Number.isFinite(Number(config.appId)) ||
-      Number(config.appId) <= 0)
-  ) {
-    throw new Error("APPLE_APP_ID is required for production verification");
-  }
-
-  return new SignedDataVerifier(
-    config.appleRootCertificates,
-    true,
-    environment,
-    config.bundleId,
-    environment === Environment.PRODUCTION ? Number(config.appId) : undefined,
-  );
-};
-
 export const verifyApplePurchase = async (
   transactionId: string,
   expectedProductId: string,
@@ -349,130 +267,115 @@ export const verifyApplePurchase = async (
   // an iOS purchase verification is requested.
   const config = getAppleConfig();
 
-  let lastError: unknown;
-
-  for (const environment of [Environment.PRODUCTION, Environment.SANDBOX]) {
-    try {
-      const client = createAppleClient(environment, config);
-
-      const verifier = createAppleVerifier(environment, config);
-
-      const response = await client.getAllSubscriptionStatuses(transactionId);
-
-      const transactions = (response.data ?? []).flatMap(
-        (group) => group.lastTransactions ?? [],
-      );
-
-      for (const item of transactions) {
-        if (!item.signedTransactionInfo) {
-          continue;
-        }
-
-        const tx = await verifier.verifyAndDecodeTransaction(
-          item.signedTransactionInfo,
-        );
-
-        if (tx.productId !== expectedProductId) {
-          continue;
-        }
-
-        if (
-          !tx.expiresDate ||
-          !tx.purchaseDate ||
-          !tx.transactionId ||
-          !tx.originalTransactionId
-        ) {
-          continue;
-        }
-
-        // ==========================================
-        // SUBSCRIPTION STATUS VALIDATION
-        // ==========================================
-
-        const purchaseDate = new Date(tx.purchaseDate);
-
-        let expiryDate = new Date(tx.expiresDate);
-
-        let autoRenew = false;
-
-        const renewal = item.signedRenewalInfo
-          ? await verifier.verifyAndDecodeRenewalInfo(item.signedRenewalInfo)
-          : null;
-
-        if (renewal) {
-          autoRenew = renewal.autoRenewStatus === 1;
-        }
-
-        // ==========================================
-        // REVOKED SUBSCRIPTION
-        // ==========================================
-
-        if (tx.revocationDate) {
-          continue;
-        }
-
-        // ==========================================
-        // BILLING GRACE PERIOD
-        // ==========================================
-
-        if (item.status === 4) {
-          if (!renewal?.gracePeriodExpiresDate) {
-            continue;
-          }
-
-          expiryDate = new Date(renewal.gracePeriodExpiresDate);
-        }
-
-        // ==========================================
-        // ACTIVE SUBSCRIPTION VALIDATION
-        // ==========================================
-
-        const eligibleStatus = item.status === 1 || item.status === 4;
-
-        if (
-          !eligibleStatus ||
-          !Number.isFinite(expiryDate.getTime()) ||
-          expiryDate.getTime() <= Date.now()
-        ) {
-          continue;
-        }
-
-        return {
-          platform: "IOS",
-          productId: expectedProductId,
-          transactionId: tx.transactionId,
-          originalTransactionId: tx.originalTransactionId,
-          purchaseDate,
-          expiryDate,
-          autoRenew,
-          storeStatus: String(item.status),
-          environment,
-          rawResponse: {
-            transaction: tx,
-            status: item.status,
-          },
-        };
-      }
-
-      throw new Error("No eligible Apple subscription for this product");
-    } catch (error) {
-      lastError = error;
-
-      // Retry sandbox only for Apple's documented
-      // environment mismatch response.
-      if (environment === Environment.PRODUCTION) {
-        const code = (error as any)?.apiError;
-
-        if (code === 4040010) {
-          continue;
-        }
-      }
-
-      break;
-    }
+  const environment = process.env.APPLE_PACKAGE_ENVIRONMENT ?? Environment.PRODUCTION;
+  if (
+    environment !== Environment.PRODUCTION &&
+    !(environment === Environment.SANDBOX && process.env.NODE_ENV !== "production")
+  ) {
+    throw new Error("Invalid Apple package environment");
   }
 
-  throw lastError instanceof Error
-    ? lastError
-    : new Error("Apple subscription verification failed");
+  console.log("Apple subscription verification", { environment });
+  const client = createAppleClient(environment, config);
+
+  const verifier = createAppleVerifier(environment, config);
+
+  const response = await client.getAllSubscriptionStatuses(transactionId);
+
+  const transactions = (response.data ?? []).flatMap(
+    (group) => group.lastTransactions ?? [],
+  );
+
+  for (const item of transactions) {
+    if (!item.signedTransactionInfo) {
+      continue;
+    }
+
+    const tx = await verifier.verifyAndDecodeTransaction(
+      item.signedTransactionInfo,
+    );
+
+    if (tx.productId !== expectedProductId) {
+      continue;
+    }
+
+    if (
+      !tx.expiresDate ||
+      !tx.purchaseDate ||
+      !tx.transactionId ||
+      !tx.originalTransactionId
+    ) {
+      continue;
+    }
+
+    // ==========================================
+    // SUBSCRIPTION STATUS VALIDATION
+    // ==========================================
+
+    const purchaseDate = new Date(tx.purchaseDate);
+
+    let expiryDate = new Date(tx.expiresDate);
+
+    let autoRenew = false;
+
+    const renewal = item.signedRenewalInfo
+      ? await verifier.verifyAndDecodeRenewalInfo(item.signedRenewalInfo)
+      : null;
+
+    if (renewal) {
+      autoRenew = renewal.autoRenewStatus === 1;
+    }
+
+    // ==========================================
+    // REVOKED SUBSCRIPTION
+    // ==========================================
+
+    if (tx.revocationDate) {
+      continue;
+    }
+
+    // ==========================================
+    // BILLING GRACE PERIOD
+    // ==========================================
+
+    if (item.status === 4) {
+      if (!renewal?.gracePeriodExpiresDate) {
+        continue;
+      }
+
+      expiryDate = new Date(renewal.gracePeriodExpiresDate);
+    }
+
+    // ==========================================
+    // ACTIVE SUBSCRIPTION VALIDATION
+    // ==========================================
+
+    const eligibleStatus = item.status === 1 || item.status === 4;
+
+    if (
+      !eligibleStatus ||
+      !Number.isFinite(expiryDate.getTime()) ||
+      expiryDate.getTime() <= Date.now()
+    ) {
+      continue;
+    }
+
+    return {
+      platform: "IOS",
+      productId: expectedProductId,
+      transactionId: tx.transactionId,
+      originalTransactionId: tx.originalTransactionId,
+      purchaseDate,
+      expiryDate,
+      autoRenew,
+      storeStatus: String(item.status),
+      environment,
+      rawResponse: {
+        transaction: tx,
+        status: item.status,
+      },
+    };
+  }
+
+  throw new Error("No eligible Apple subscription for this product");
 };

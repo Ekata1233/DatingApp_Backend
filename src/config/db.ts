@@ -90,7 +90,7 @@ export async function connectPostgres(): Promise<Pool> {
   pool
     .query("SELECT 1")
     .then(() => {
-      console.log("✅ PostgreSQL Connected Successfully");
+      // console.log("✅ PostgreSQL Connected Successfully");
     })
     .catch((err) => {
       console.error("❌ PostgreSQL Connection Error:", err);

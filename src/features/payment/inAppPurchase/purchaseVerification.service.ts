@@ -65,6 +65,19 @@ export const verifyPurchaseService = async (
     },
   });
 
+  console.log("Purchase verification product mapping", {
+    frontendPlatform: data.platform,
+    mappedPlatform: platform,
+    frontendProductId: data.productId,
+    frontendPriceId: data.priceId,
+    packagePriceId: packagePrice.id,
+    storeProduct,
+    productFound: !!storeProduct,
+    productActive: storeProduct?.active,
+    databasePriceId: storeProduct?.priceId,
+    priceIdMatch: storeProduct?.priceId === data.priceId,
+  });
+
   if (
     !storeProduct ||
     !storeProduct.active ||

@@ -39,6 +39,7 @@ export interface GuestListItem {
   userId: string | null;
   bookingId: string;
   bookingNumber: string;
+  cancellationReason: string | null;
   bookingTicketId: string | null;
   ticketId: string | null;
   ticketType: string | null;

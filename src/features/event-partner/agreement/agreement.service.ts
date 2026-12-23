@@ -271,17 +271,21 @@ export const generateOrganizerAgreementService = async (
   try {
     agreement = await prisma.$transaction(
       async (tx) => {
-        const currentBusiness = await tx.businessDetails.findFirst({
+        const updatedBusiness = await tx.businessDetails.updateMany({
           where: {
             id: identity.businessId,
             partnerId: identity.partnerId,
-            status: { in: ["UNDER_REVIEW","AGREEMENT_PENDING", "ACTIVE"] },
+            status: { in: ["UNDER_REVIEW", "AGREEMENT_PENDING", "ACTIVE"] },
             ...verifiedBusinessFilter,
             legalName: business.legalName,
           },
+          data: {
+            status: "AGREEMENT_PENDING",
+            onboardingStep: "AGREEMENT",
+          },
         });
 
-        if (!currentBusiness) {
+        if (updatedBusiness.count !== 1) {
           throw new AgreementError(
             "Business details changed. Please try again.",
             409,
@@ -545,6 +549,15 @@ export const submitOrganizerAgreementService = async (
           );
         }
 
+        await tx.businessDetails.update({
+          where: { id: businessId },
+          data: {
+            onboardingStep: "COMPLETED",
+            onboardingCompleted: true,
+          },
+          select: { id: true },
+        });
+
         return tx.organizerAgreement.findUniqueOrThrow({
           where: {
             id: existing.id,
@@ -565,7 +578,12 @@ export const submitOrganizerAgreementService = async (
   // Old rejected files are retained privately
   // for audit and retention requirements.
 
-  return formatAgreementResponse(agreement);
+  return {
+    ...formatAgreementResponse(agreement),
+    onboardingStep: "COMPLETED",
+    onboardingCompleted: true,
+    nextScreen: "ORGANIZER_DASHBOARD",
+  };
 };
 
 // ==========================================

@@ -1,5 +1,6 @@
 // src/modules/chat/message/message.controller.ts
 
+import { AppError } from "../../rose/AppError";
 import { Request, Response } from "express";
 
 import {
@@ -45,7 +46,7 @@ export const createMessage = async (
             error
         );
 
-        return res.status(400).json({
+        return res.status(error instanceof AppError ? error.statusCode : 400).json({
             success: false,
             message:
                 error instanceof Error
