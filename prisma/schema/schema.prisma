@@ -42,6 +42,9 @@ model User {
   active_days_7                    Int                             @default(0)
   activity_status                  ActivityStatus                  @default(RELAXED)
   show_activity                    Boolean                         @default(true)
+  report_count                     Int                             @default(0)
+  blocked_at                       DateTime?
+  blocked_reason                   String?                         @db.VarChar(255)
   activityWatchers                 ActivityWatch[]                 @relation("ActivityTarget")
   activityWatching                 ActivityWatch[]                 @relation("ActivityWatcher")
   boostPurchases                   BoostPurchase[]
@@ -135,6 +138,7 @@ model User {
   eventBookingGuests               EventBookingGuest[]
   eventReports                     EventReport[]
   intention                        IntentionOption?                @relation(fields: [intentionId], references: [id])
+  incidentReports                  EventIncidentReport[]           @relation("GuestIncidentReports")
   waitlist                         Waitlist?
 
   @@index([phone_number])
@@ -2615,9 +2619,63 @@ model InAppPurchase {
   @@map("in_app_purchases")
 }
 
+model EventIncidentReport {
+  id String @id @default(uuid()) @db.Uuid
+
+  eventId        String @db.Uuid
+  eventDateId    String @db.Uuid
+  reportedById   String @db.Uuid
+  reportedByRole String @db.VarChar(20)
+
+  // INCIDENT DETAILS
+  incidentType EventIncidentType
+  guestId      String?           @db.Uuid
+  details      String            @db.Text
+
+  // EVIDENCE
+  mediaUrls String[] @default([])
+
+  // ADMIN REVIEW
+  status     ReportStatus @default(PENDING)
+  adminNote  String?      @db.Text
+  reviewedBy String?      @db.Uuid
+  reviewedAt DateTime?
+
+  // TIMESTAMPS
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // RELATIONS
+  event     Event     @relation(fields: [eventId], references: [id])
+  eventDate EventDate @relation(fields: [eventDateId], references: [id])
+  guest     User?     @relation("GuestIncidentReports", fields: [guestId], references: [id])
+
+  // INDEXES
+  @@index([eventId])
+  @@index([eventDateId])
+  @@index([reportedById])
+  @@index([guestId])
+  @@index([incidentType])
+  @@index([status])
+  @@index([createdAt])
+  @@index([eventId, status])
+  @@index([guestId, status])
+  @@map("event_incident_reports")
+}
+
+enum EventIncidentType {
+  GUEST_MISCONDUCT_HARASSMENT
+  INJURY_OR_MEDICAL
+  TICKET_MISUSE
+  VENUE_SAFETY_CONCERN
+  PROPERTY_DAMAGE
+  OTHER
+}
+
 enum AccountStatus {
   ACTIVE
   PAUSED
+  BLOCKED
   DELETED
 }
 
