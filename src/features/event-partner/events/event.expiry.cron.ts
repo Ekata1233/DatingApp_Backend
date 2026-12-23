@@ -1,4 +1,5 @@
 import cron from "node-cron";
+import { expireSubmittedReactivations } from "./event.reactivation.lifecycle";
 import { expireUnpaidEventBookings } from "../../payment/event-booking-expiry";
 
 import {
@@ -38,6 +39,7 @@ const runEventExpiryJob = async () => {
 
   try {
     const result = await expireEventsService();
+    await expireSubmittedReactivations();
 
     if (
       result.completedDateCount > 0 ||

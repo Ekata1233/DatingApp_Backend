@@ -2,7 +2,7 @@ import { NextFunction, Request, Response } from "express";
 
 import { Prisma } from "@prisma/client";
 
-import { ZodError } from "zod";
+import { z, ZodError } from "zod";
 import type { PartnerRequest } from "../../../types/partnerAuth.types";
 
 import {
@@ -16,6 +16,7 @@ import {
 } from "./event.validation";
 
 import {
+  getCheckedInUsers,
   saveEventService,
   getAllEventsService,
   getEventByIdService,
@@ -1062,6 +1063,25 @@ export const resumeEventController = async (
       error,
     );
 
+    return handleEventError(error, res);
+  }
+};
+
+const checkedInParams = z.object({
+  eventId: z.string().uuid(),
+  reactivationId: z.string().uuid().optional(),
+});
+
+export const getCheckedInUsersController = async (
+  req: PartnerRequest,
+  res: Response,
+) => {
+  try {
+    const { businessId } = getOrganizer(req);
+    const params = checkedInParams.parse(req.params);
+    const data = await getCheckedInUsers(businessId, params);
+    return res.json({ success: true, data });
+  } catch (error) {
     return handleEventError(error, res);
   }
 };
