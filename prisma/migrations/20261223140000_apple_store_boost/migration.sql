@@ -1,0 +1,1 @@
+ALTER TYPE "PurchasePaymentMethod" ADD VALUE IF NOT EXISTS 'APPLE_STORE';

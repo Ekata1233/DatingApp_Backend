@@ -15,6 +15,12 @@ export const walletBoostPurchaseSchema =
   z.discriminatedUnion("paymentMethod", [
     z.object({
       boostOptionId: z.string().uuid(),
+      paymentMethod: z.literal("APPLE_STORE"),
+      productId: z.string().trim().min(1),
+      transactionId: z.string().trim().min(1),
+    }),
+    z.object({
+      boostOptionId: z.string().uuid(),
       paymentMethod: z.literal("WALLET"),
     }),
 

@@ -45,6 +45,9 @@ export const purchaseBoostWithWalletController = async (
     });
   } catch (error: any) {
     const errorMap: Record<string, string> = {
+      APPLE_BOOST_PRODUCT_MISMATCH: "Apple product does not match this boost option",
+      APPLE_BOOST_VERIFICATION_FAILED: "Apple boost purchase could not be verified",
+      APPLE_BOOST_CONFLICT: "Apple transaction already used for a different purchase",
       BOOST_OPTION_NOT_FOUND: "Boost package not found",
 
       BOOST_OPTION_NOT_ACTIVE: "This Boost package is currently unavailable",
@@ -75,6 +78,10 @@ export const purchaseBoostWithWalletController = async (
       UNSUPPORTED_PURCHASE_QUANTITY:
         "Unsupported Google Play purchase quantity",
     };
+
+    if (error.message === "APPLE_BOOST_NOT_CONFIGURED") {
+      return res.status(503).json({ success: false, message: "Apple boost purchases are unavailable" });
+    }
 
     if (errorMap[error.message]) {
       return res.status(400).json({
