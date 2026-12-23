@@ -1,5 +1,5 @@
 import { google } from "googleapis";
-import { Environment } from "@apple/app-store-server-library";
+import { Environment, Type } from "@apple/app-store-server-library";
 import { getAppleConfig, createAppleClient, createAppleVerifier } from "./appleStore";
 
 export interface VerifiedStorePurchase {
@@ -262,6 +262,7 @@ export const verifyGooglePurchase = async (
 export const verifyApplePurchase = async (
   transactionId: string,
   expectedProductId: string,
+  userId: string,
 ): Promise<VerifiedStorePurchase> => {
   // Apple credentials are loaded only when
   // an iOS purchase verification is requested.
@@ -279,6 +280,25 @@ export const verifyApplePurchase = async (
   const client = createAppleClient(environment, config);
 
   const verifier = createAppleVerifier(environment, config);
+
+  const { signedTransactionInfo } = await client.getTransactionInfo(transactionId);
+  if (!signedTransactionInfo) throw new Error("Missing Apple transaction");
+  const submitted = await verifier.verifyAndDecodeTransaction(signedTransactionInfo);
+  const matchesAccount = (token?: string) =>
+    token == null || token.toLowerCase() === userId.toLowerCase();
+  if (
+    submitted.transactionId !== transactionId ||
+    submitted.productId !== expectedProductId ||
+    !submitted.originalTransactionId ||
+    submitted.type !== Type.AUTO_RENEWABLE_SUBSCRIPTION ||
+    submitted.bundleId !== config.bundleId ||
+    submitted.environment !== environment ||
+    submitted.revocationDate != null ||
+    submitted.isUpgraded ||
+    !matchesAccount(submitted.appAccountToken)
+  ) {
+    throw new Error("Apple transaction does not match the requested subscription or account");
+  }
 
   const response = await client.getAllSubscriptionStatuses(transactionId);
 
@@ -310,6 +330,23 @@ export const verifyApplePurchase = async (
         reason,
       });
 
+    // Apple may return other subscriptions and newer renewals for this account.
+    if (tx.originalTransactionId !== submitted.originalTransactionId) {
+      logResult("Different subscription chain");
+      continue;
+    }
+    if (
+      tx.type !== Type.AUTO_RENEWABLE_SUBSCRIPTION ||
+      tx.bundleId !== config.bundleId ||
+      tx.environment !== environment ||
+      tx.isUpgraded ||
+      !matchesAccount(tx.appAccountToken) ||
+      (submitted.purchaseDate != null && tx.purchaseDate != null &&
+        tx.purchaseDate < submitted.purchaseDate)
+    ) {
+      logResult("Invalid current transaction or account");
+      continue;
+    }
     if (tx.productId !== expectedProductId) {
       logResult("Product ID mismatch");
       continue;
@@ -339,6 +376,10 @@ export const verifyApplePurchase = async (
       ? await verifier.verifyAndDecodeRenewalInfo(item.signedRenewalInfo)
       : null;
 
+    if (renewal && renewal.originalTransactionId !== tx.originalTransactionId) {
+      logResult("Renewal belongs to another subscription");
+      continue;
+    }
     if (renewal) {
       autoRenew = renewal.autoRenewStatus === 1;
     }
@@ -347,7 +388,7 @@ export const verifyApplePurchase = async (
     // REVOKED SUBSCRIPTION
     // ==========================================
 
-    if (tx.revocationDate) {
+    if (tx.revocationDate != null) {
       logResult("Revoked");
       continue;
     }

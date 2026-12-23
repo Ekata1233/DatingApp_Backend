@@ -101,6 +101,7 @@ export const verifyPurchaseService = async (
       : await verifyApplePurchase(
           data.transactionId,
           data.productId,
+          userId,
         );
 
   // ==========================================
@@ -131,15 +132,25 @@ export const verifyPurchaseService = async (
         : null;
 
       // Check Apple subscription-chain ownership.
-      const byOriginal =
-        originalTransactionId
-          ? await tx.inAppPurchase.findFirst({
+      const history =
+        platform === "IOS" && originalTransactionId
+          ? await tx.inAppPurchase.findMany({
               where: {
                 platform: "IOS",
                 originalTransactionId,
               },
+              orderBy: [
+                { purchaseDate: { sort: "desc", nulls: "last" } },
+                { createdAt: "desc" },
+              ],
+              select: {
+                id: true, userId: true, productId: true, priceId: true,
+                userPackageId: true, paymentId: true, platform: true,
+                purchaseDate: true, expiryDate: true, environment: true,
+              },
             })
-          : null;
+          : [];
+      const byOriginal = history[0];
 
       // Check individual store transaction.
       const byTransaction =
@@ -152,7 +163,7 @@ export const verifyPurchaseService = async (
           },
         });
 
-      const existing =
+      const current =
         byToken ?? byOriginal ?? byTransaction;
 
       if (platform === "IOS") {
@@ -169,7 +180,7 @@ export const verifyPurchaseService = async (
       // a different Welvors user.
       for (const record of [
         byToken,
-        byOriginal,
+        ...history,
         byTransaction,
       ]) {
         if (record && record.userId !== userId) {
@@ -178,16 +189,39 @@ export const verifyPurchaseService = async (
           );
         }
 
-        if (
-          record &&
-          existing &&
-          record.id !== existing.id
-        ) {
-          throw new Error(
-            "Conflicting store purchase records detected",
-          );
-        }
       }
+
+      if (byTransaction && (
+        byTransaction.id !== current?.id ||
+        (platform === "IOS" && byTransaction.originalTransactionId !== originalTransactionId)
+      )) {
+        throw new Error("Conflicting store purchase records detected");
+      }
+
+      if (byOriginal && (
+        (byOriginal.environment && byOriginal.environment !== verified.environment) ||
+        (byOriginal.purchaseDate && byOriginal.purchaseDate > verified.purchaseDate)
+      )) {
+        throw new Error("Stale or conflicting Apple subscription");
+      }
+
+      // Only a new, currently entitled transaction can switch the plan.
+      // Keep the previous payment and purchase linked to their original plan.
+      const changingPlan = byOriginal && !byTransaction &&
+        byOriginal.productId !== verified.productId;
+      if (changingPlan && byOriginal.userPackageId) {
+        await tx.userPackage.update({
+          where: { id: byOriginal.userPackageId, user_id: userId },
+          data: {
+            status: "EXPIRED",
+            autoRenew: false,
+            endDate: byOriginal.expiryDate && byOriginal.expiryDate < verified.purchaseDate
+              ? byOriginal.expiryDate
+              : verified.purchaseDate,
+          },
+        });
+      }
+      const existing = changingPlan ? null : current;
 
       if (
         existing &&
