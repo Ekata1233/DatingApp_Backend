@@ -48,19 +48,22 @@ for (const code of ["ORIGINAL", "DIFFERENT"]) {
     const {tx, links, credits} = fixture();
     const result = await applyReferralReward(tx, "new-user", code);
     assert.equal(result.rewardApplied, false);
-    assert.equal(links[0].referrerId, code);
+    assert.equal(result.success, false);
+    assert.equal(links.length, 0);
     assert.equal(credits.length, 0);
   });
 }
 
 test("manual application and profile completion cannot pay again", async t => {
-  const {tx, credits} = fixture();
+  const {tx, links, credits} = fixture();
   t.mock.method(prisma, "$transaction", work => work(tx));
   const result = await applyReferral("new-user", "OTHER");
   assert.equal(result.rewardApplied, false);
   await ReferralService.onRegistrationCompleted("new-user");
   assert.equal(credits.length, 0);
-  await assert.rejects(applyReferral("new-user", "NEXT"), /already been applied/);
+  assert.equal((await applyReferral("new-user", "NEXT")).success, false);
+  assert.equal(links.length, 0);
+  assert.equal(credits.length, 0);
 });
 
 test("new mobile receives both credits", async () => {

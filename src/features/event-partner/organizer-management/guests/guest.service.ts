@@ -378,6 +378,7 @@ export const getGuestListService = async (params: GetGuestListParams) => {
           id: true,
           userId: true,
           bookingNumber: true,
+          cancellationReason: true,
           status: true,
           createdAt: true,
           user: {
@@ -498,6 +499,7 @@ export const getGuestListService = async (params: GetGuestListParams) => {
       userId: booking.userId,
       bookingId: booking.id,
       bookingNumber: booking.bookingNumber,
+      cancellationReason: booking.cancellationReason,
       bookingTicketId: ticket?.id ?? null,
       ticketId: ticket?.ticketId ?? null,
       ticketType: ticket?.ticketType ?? null,

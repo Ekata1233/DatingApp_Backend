@@ -545,6 +545,15 @@ export const submitOrganizerAgreementService = async (
           );
         }
 
+        await tx.businessDetails.update({
+          where: { id: businessId },
+          data: {
+            onboardingStep: "COMPLETED",
+            onboardingCompleted: true,
+          },
+          select: { id: true },
+        });
+
         return tx.organizerAgreement.findUniqueOrThrow({
           where: {
             id: existing.id,
@@ -565,7 +574,12 @@ export const submitOrganizerAgreementService = async (
   // Old rejected files are retained privately
   // for audit and retention requirements.
 
-  return formatAgreementResponse(agreement);
+  return {
+    ...formatAgreementResponse(agreement),
+    onboardingStep: "COMPLETED",
+    onboardingCompleted: true,
+    nextScreen: "ORGANIZER_DASHBOARD",
+  };
 };
 
 // ==========================================

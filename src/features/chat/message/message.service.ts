@@ -2,6 +2,7 @@
 
 import { MessageType } from "@prisma/client";
 
+import { validateMessagePermission } from "./message-permission.helper";
 import { messageRepository } from "./message.repository";
 
 import {
@@ -24,7 +25,10 @@ export const messageService = {
   /**
    * Create/send message.
    */
-  async createMessage(data: CreateMessageInput) {
+  async createMessage(
+    data: CreateMessageInput,
+    prepareMetadata?: (receiverId: string) => Promise<CreateMessageInput["metadata"]>,
+  ) {
     /**
      * 1. Check whether sender belongs
      *    to the conversation.
@@ -38,6 +42,13 @@ export const messageService = {
     if (!participant) {
       throw new Error("You are not a participant of this conversation");
     }
+
+    const receiver = await messageRepository.findOtherParticipant(data.conversationId, data.userId);
+    if (!receiver) throw new AppError(404, "RECEIVER_NOT_FOUND");
+    await validateMessagePermission(data.userId, receiver.userId, data);
+
+    // Socket compliments create a record, so prepare them only after authorization.
+    if (prepareMetadata) data = { ...data, metadata: await prepareMetadata(receiver.userId) };
 
     // ==========================================
     // GIFT MESSAGE HANDLER
@@ -104,16 +115,6 @@ export const messageService = {
 
       if (targetId && !targetType) {
         throw new AppError(400, "TARGET_ID_NOT_ALLOWED");
-      }
-
-      // 8. Find receiver
-      const receiver = await messageRepository.findOtherParticipant(
-        data.conversationId,
-        data.userId,
-      );
-
-      if (!receiver) {
-        throw new AppError(404, "RECEIVER_NOT_FOUND");
       }
 
       // 9. Send gift
@@ -329,20 +330,6 @@ export const messageService = {
 
     if (chatNotificationTypes.includes(data.messageType)) {
       try {
-        /**
-         * Returns:
-         *
-         * {
-         *   userId: "receiver-user-id"
-         * }
-         *
-         * OR null
-         */
-        const receiver = await messageRepository.findOtherParticipant(
-          data.conversationId,
-          data.userId,
-        );
-
         if (receiver) {
           /**
            * Extract actual string user ID.

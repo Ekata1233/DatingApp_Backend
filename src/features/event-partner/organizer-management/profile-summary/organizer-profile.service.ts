@@ -648,7 +648,9 @@ const reviewFilter: Prisma.BusinessReviewWhereInput = {
         }];
       });
       const startingPrice = options.sort((a, b) =>
-        Number(b.available) - Number(a.available) || a.discountedPrice - b.discountedPrice
+        Number(b.available) - Number(a.available) ||
+        Number(a.discountedPrice === 0) - Number(b.discountedPrice === 0) ||
+        a.discountedPrice - b.discountedPrice
       )[0];
 
       // --------------------------------------
