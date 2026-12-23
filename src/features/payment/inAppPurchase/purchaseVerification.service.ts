@@ -155,6 +155,16 @@ export const verifyPurchaseService = async (
       const existing =
         byToken ?? byOriginal ?? byTransaction;
 
+      if (platform === "IOS") {
+        console.log("Apple purchase ownership", {
+          productId: verified.productId,
+          originalTransactionFound: !!byOriginal,
+          originalOwnerMatch: byOriginal ? byOriginal.userId === userId : null,
+          transactionFound: !!byTransaction,
+          transactionOwnerMatch: byTransaction ? byTransaction.userId === userId : null,
+        });
+      }
+
       // Never transfer a verified purchase to
       // a different Welvors user.
       for (const record of [

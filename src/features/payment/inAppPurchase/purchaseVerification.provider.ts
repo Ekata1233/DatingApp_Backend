@@ -286,8 +286,12 @@ export const verifyApplePurchase = async (
     (group) => group.lastTransactions ?? [],
   );
 
+  const context = { environment, expectedProductId };
+  console.log("Apple subscription response", { ...context, count: transactions.length });
+
   for (const item of transactions) {
     if (!item.signedTransactionInfo) {
+      console.warn("Apple subscription missing signed transaction", context);
       continue;
     }
 
@@ -295,7 +299,19 @@ export const verifyApplePurchase = async (
       item.signedTransactionInfo,
     );
 
+    const logResult = (reason: string, effectiveExpiry?: Date) =>
+      console.log("Apple subscription eligibility", {
+        ...context,
+        returnedProductId: tx.productId,
+        status: item.status,
+        expiresAt: tx.expiresDate == null ? null : new Date(tx.expiresDate),
+        revokedAt: tx.revocationDate == null ? null : new Date(tx.revocationDate),
+        effectiveExpiry,
+        reason,
+      });
+
     if (tx.productId !== expectedProductId) {
+      logResult("Product ID mismatch");
       continue;
     }
 
@@ -305,6 +321,7 @@ export const verifyApplePurchase = async (
       !tx.transactionId ||
       !tx.originalTransactionId
     ) {
+      logResult("Missing required transaction fields");
       continue;
     }
 
@@ -331,6 +348,7 @@ export const verifyApplePurchase = async (
     // ==========================================
 
     if (tx.revocationDate) {
+      logResult("Revoked");
       continue;
     }
 
@@ -340,6 +358,7 @@ export const verifyApplePurchase = async (
 
     if (item.status === 4) {
       if (!renewal?.gracePeriodExpiresDate) {
+        logResult("Missing grace period expiry");
         continue;
       }
 
@@ -357,9 +376,15 @@ export const verifyApplePurchase = async (
       !Number.isFinite(expiryDate.getTime()) ||
       expiryDate.getTime() <= Date.now()
     ) {
+      logResult(
+        !eligibleStatus ? "Ineligible status" :
+          !Number.isFinite(expiryDate.getTime()) ? "Invalid expiry" : "Expired",
+        expiryDate,
+      );
       continue;
     }
 
+    logResult("Eligible", expiryDate);
     return {
       platform: "IOS",
       productId: expectedProductId,
