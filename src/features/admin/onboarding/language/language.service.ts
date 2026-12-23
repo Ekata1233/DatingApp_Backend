@@ -29,7 +29,6 @@ export const createLanguageService = async (
   // ✅ Clear Redis cache
   await redis.del(ALL_CACHE_KEY);
   await redis.del(ACTIVE_CACHE_KEY);
-  console.log("🗑️ Language cache cleared");
   return language;
 };
 
@@ -37,10 +36,8 @@ export const getLanguagesService = async () => {
   // 1. Check Redis
   const cached = await redis.get(ALL_CACHE_KEY);
   if (cached) {
-    console.log("✅ Languages from Redis");
     return cached;
   }
-  console.log("📦 Languages from Database");
   const languages = await prisma.language.findMany({
     orderBy: [
       {
@@ -62,10 +59,8 @@ export const getActiveLanguagesService = async () => {
   // 1. Check Redis
   const cached = await redis.get(ACTIVE_CACHE_KEY);
   if (cached) {
-    console.log("✅ Active Languages from Redis");
     return cached;
   }
-  console.log("📦 Active Languages from Database")
   const languages = await prisma.language.findMany({
     where: {
       active: true,
@@ -93,7 +88,6 @@ export const getLanguageByIdService = async (
   // Check Redis
   const cached = await redis.get(CACHE_KEY);
   if (cached) {
-    console.log("✅ Language from Redis");
     return cached;
   }
   const language = await prisma.language.findUnique({
@@ -146,7 +140,6 @@ export const updateLanguageService = async (
   await redis.del(ALL_CACHE_KEY);
   await redis.del(ACTIVE_CACHE_KEY);
   await redis.del(`language:${id}`);
-  console.log("🗑️ Language cache cleared");
   return updatedLanguage;
 };
 
@@ -178,6 +171,5 @@ export const deleteLanguageService = async (
   await redis.del(ALL_CACHE_KEY);
   await redis.del(ACTIVE_CACHE_KEY);
   await redis.del(`language:${id}`);
-  console.log("🗑️ Language cache cleared");
   return deletedLanguage;
 };

@@ -43,9 +43,7 @@ export const getAllAdminEventsController = async (
   res: Response
 ) => {
   try {
-    console.log(
-      "[ADMIN EVENTS] Get all events request received"
-    );
+
 
     // STEP 1 - Validate pagination
     const query = getAllAdminEventsQuerySchema.parse(
@@ -55,15 +53,7 @@ export const getAllAdminEventsController = async (
     // STEP 2 - Fetch all events
     const result = await getAllAdminEventsService(query);
 
-    console.log(
-      "[ADMIN EVENTS] Events fetched successfully",
-      {
-        total: result.pagination.total,
-        page: result.pagination.page,
-        limit: result.pagination.limit,
-      }
-    );
-
+   
     // STEP 3 - Return response
     return res.status(200).json({
       success: true,
@@ -109,9 +99,7 @@ export const reviewAdminEventController = async (
   res: Response
 ) => {
   try {
-    console.log(
-      "[ADMIN EVENT REVIEW] Request received"
-    );
+   
 
     // STEP 1 - Validate event ID
     const eventId = adminEventIdSchema.parse(
@@ -123,15 +111,7 @@ export const reviewAdminEventController = async (
       req.body
     );
 
-    console.log(
-      "[ADMIN EVENT REVIEW] Event ID:",
-      eventId
-    );
-
-    console.log(
-      "[ADMIN EVENT REVIEW] Requested status:",
-      input.status
-    );
+   
 
     // STEP 3 - Review event
     const event = await reviewAdminEventService(
@@ -147,15 +127,7 @@ const message =
       ? "Event approved successfully"
       : "Event rejected successfully";
 
-    console.log(
-      "[ADMIN EVENT REVIEW] Review completed",
-      {
-        eventId: event.id,
-        status: event.status,
-        approvedAt: event.approvedAt,
-      }
-    );
-
+   
     // STEP 5 - Return response
     return res.status(200).json({
       success: true,

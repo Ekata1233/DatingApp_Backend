@@ -19,7 +19,6 @@ export const createAmbition = async (
   // ✅ Clear Redis cache
   await redis.del(ALL_CACHE_KEY);
   await redis.del(ACTIVE_CACHE_KEY);
-  console.log("🗑️ Ambition cache cleared");
   return ambition;
 };
 
@@ -42,7 +41,6 @@ export const updateAmbition = async (
   // ✅ Clear Redis cache
   await redis.del(ALL_CACHE_KEY);
   await redis.del(ACTIVE_CACHE_KEY);
-  console.log("🗑️ Ambition cache cleared");
   return ambition;
 };
 
@@ -53,10 +51,8 @@ export const getAllAmbition = async () => {
   // 1. Check Redis
   const cached = await redis.get(ALL_CACHE_KEY);
   if (cached) {
-    console.log("✅ All Ambitions from Redis");
     return cached;
   }
-  console.log("📦 All Ambitions from Database");
 
   // 2. Get from DB
   const ambitions = await prisma.ambition.findMany({
@@ -76,10 +72,8 @@ export const getActiveAmbition = async () => {
   // 1. Check Redis
   const cached = await redis.get(ACTIVE_CACHE_KEY);
   if (cached) {
-    console.log("✅ Active Ambitions from Redis");
     return cached;
   }
-  console.log("📦 Active Ambitions from Database");
   // 2. Get from DB
   const ambitions = await prisma.ambition.findMany({
     where: {
@@ -104,10 +98,8 @@ export const getAmbitionById = async (
   // 1. Check Redis
   const cached = await redis.get(CACHE_KEY);
   if (cached) {
-    console.log("✅ Ambition from Redis");
     return cached;
   }
-  console.log("📦 Ambition from Database");
   const ambition = await prisma.ambition.findUnique({
     where: {
       id,
@@ -136,6 +128,5 @@ export const removeAmbition = async (
   await redis.del(ALL_CACHE_KEY);
   await redis.del(ACTIVE_CACHE_KEY);
   await redis.del(`ambition:${id}`);
-  console.log("🗑️ Ambition cache cleared");
   return ambition;
 };

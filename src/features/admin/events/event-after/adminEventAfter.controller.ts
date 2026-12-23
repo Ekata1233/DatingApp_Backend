@@ -136,9 +136,7 @@ const handleAdminEventAfterError = (
 export const createAdminEventAfterController =
   async (req: Request, res: Response) => {
     try {
-      console.log(
-        "[ADMIN EVENT AFTER CREATE] Request received",
-      );
+     
 
       const input =
         createAdminEventAfterSchema.parse(
@@ -173,9 +171,7 @@ export const createAdminEventAfterController =
 export const getAdminEventAfterController =
   async (_req: Request, res: Response) => {
     try {
-      console.log(
-        "[ADMIN EVENT AFTER GET] Request received",
-      );
+     
 
       const data =
         await getAdminEventAfterService();
@@ -203,9 +199,7 @@ export const getAdminEventAfterController =
 export const updateAdminEventAfterController =
   async (req: Request, res: Response) => {
     try {
-      console.log(
-        "[ADMIN EVENT AFTER UPDATE] Request received",
-      );
+    
 
       const input =
         updateAdminEventAfterSchema.parse(
@@ -240,9 +234,7 @@ export const updateAdminEventAfterController =
 export const toggleAdminEventAfterController =
   async (req: Request, res: Response) => {
     try {
-      console.log(
-        "[ADMIN EVENT AFTER TOGGLE] Request received",
-      );
+     
 
       const input =
         toggleAdminEventAfterSchema.parse(
@@ -278,9 +270,7 @@ export const toggleAdminEventAfterController =
 export const deleteAdminEventAfterController =
   async (_req: Request, res: Response) => {
     try {
-      console.log(
-        "[ADMIN EVENT AFTER DELETE] Request received",
-      );
+      
 
       const data =
         await deleteAdminEventAfterService();

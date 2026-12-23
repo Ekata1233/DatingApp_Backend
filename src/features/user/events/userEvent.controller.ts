@@ -143,9 +143,7 @@ export const getUserEventByIdController = async (
   res: Response,
 ) => {
   try {
-    console.log(
-      "[USER EVENT DETAILS] Request received",
-    );
+   
 
     // ==================================================
     // STEP 1 - GET OPTIONAL AUTHENTICATED USER
@@ -171,11 +169,7 @@ export const getUserEventByIdController = async (
       req.params.eventId,
     );
 
-    console.log("[USER EVENT DETAILS] Request data:", {
-      eventId,
-      userId: authenticatedUserId,
-      isAuthenticated: !!authenticatedUserId,
-    });
+   
 
     // ==================================================
     // STEP 3 - FETCH EVENT DETAILS

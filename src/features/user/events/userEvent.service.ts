@@ -836,11 +836,7 @@ export const getUserEventByIdService = async (
 ) => {
   const now = new Date();
 
-  console.log("[USER EVENT DETAILS] Request:", {
-    eventId,
-    userId,
-    isAuthenticated: !!userId,
-  });
+ 
 
   // ====================================================
   // STEP 1 - RESOLVE USER MEMBERSHIP
@@ -859,10 +855,7 @@ export const getUserEventByIdService = async (
 
   const allowedVisibilities = getAllowedEventVisibilities(membership.visibility);
 
-  console.log("[USER EVENT DETAILS] Membership:", {
-    packageType: membership.packageType,
-    visibility: allowedVisibilities,
-  });
+ 
 
   // ====================================================
   // STEP 3 - AVAILABLE EVENT DATE FILTER
@@ -1416,35 +1409,9 @@ const debugEvent = await prisma.event.findUnique({
   },
 });
 
-console.log("[DEBUG] Requested Event ID:", eventId);
-
-console.log("[DEBUG] Database Event:", debugEvent);
-
-console.log("[DEBUG] User ID:", userId);
-
-console.log("[DEBUG] Membership:", membership);
-
-console.log("[DEBUG] Allowed Visibilities:", allowedVisibilities);
 
 if (debugEvent) {
-  console.log("[DEBUG] Condition Check:", {
-    eventExists: true,
-
-    isPublished:
-      debugEvent.status === "PUBLISHED",
-
-    isNotDeleted:
-      debugEvent.isDeleted === false,
-
-    deletedAtIsNull:
-      debugEvent.deletedAt === null,
-
-    visibilityMatched:
-      debugEvent.visibility !== null &&
-      allowedVisibilities.includes(
-        debugEvent.visibility,
-      ),
-  });
+  
 }
   // ====================================================
   // STEP 6 - GET NEAREST UPCOMING EVENT DATE
@@ -1575,12 +1542,7 @@ const whosJoining = eventDate
       users: [],
     };
 
-console.log("[WHO'S JOINING]", {
-  eventId: event.id,
-  eventDateId: eventDate?.id,
-  totalBookedUsers: whosJoining.totalBookedUsers,
-  usersCount: whosJoining.users.length,
-});
+
 
   // ====================================================
   // STEP 9 - ORGANIZER BUSINESS DETAILS
@@ -1804,38 +1766,7 @@ console.log("[WHO'S JOINING]", {
   // STEP 13 - SUCCESS LOG
   // ====================================================
 
-  console.log(
-    "[USER EVENT DETAILS] Event fetched successfully:",
-    {
-      eventId: event.id,
-
-      title: event.title,
-
-      packageType: membership.packageType,
-
-      totalPhotos: event.photos.length,
-
-      totalDates: event.dates.length,
-
-      totalBookedUsers:
-        bookingSummary?.totalBookedUsers ?? 0,
-
-      totalBookedTickets:
-        bookingSummary?.totalBookedTickets ?? 0,
-
-      totalBookedSeats:
-        bookingSummary?.totalBookedSeats ?? 0,
-
-      averageRating:
-        ratingAndReviews.averageRating,
-
-      totalReviews:
-        ratingAndReviews.totalReviews,
-
-      relatedEventsCount:
-        relatedEvents.length,
-    },
-  );
+ 
 
   // ====================================================
   // STEP 14 - RETURN COMPLETE RESPONSE

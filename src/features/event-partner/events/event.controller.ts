@@ -597,23 +597,11 @@ export const getEventByIdController = async (req: PartnerRequest, res: Response)
 
     const eventId = eventIdSchema.parse(req.params.eventId);
 
-    console.log("[GET EVENT BY ID] Event ID:", eventId);
-
-    console.log("[GET EVENT BY ID] Fetching event from database");
+   
 
     const event = await getEventByIdService(businessId, eventId, hostId);
 
-    console.log("[GET EVENT BY ID] Event fetched successfully:", {
-      eventId: event.id,
-
-      eventDurationType: event.eventDurationType,
-
-      tripType: event.tripType,
-
-      status: event.status,
-
-      executionTime: `${Date.now() - startTime} ms`,
-    });
+   
 
     const { _count, bookingSummary, ...eventDetails } = event;
     let responseBookingSummary = null;

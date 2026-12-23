@@ -267,130 +267,115 @@ export const verifyApplePurchase = async (
   // an iOS purchase verification is requested.
   const config = getAppleConfig();
 
-  let lastError: unknown;
-
-  for (const environment of [Environment.PRODUCTION, Environment.SANDBOX]) {
-    try {
-      const client = createAppleClient(environment, config);
-
-      const verifier = createAppleVerifier(environment, config);
-
-      const response = await client.getAllSubscriptionStatuses(transactionId);
-
-      const transactions = (response.data ?? []).flatMap(
-        (group) => group.lastTransactions ?? [],
-      );
-
-      for (const item of transactions) {
-        if (!item.signedTransactionInfo) {
-          continue;
-        }
-
-        const tx = await verifier.verifyAndDecodeTransaction(
-          item.signedTransactionInfo,
-        );
-
-        if (tx.productId !== expectedProductId) {
-          continue;
-        }
-
-        if (
-          !tx.expiresDate ||
-          !tx.purchaseDate ||
-          !tx.transactionId ||
-          !tx.originalTransactionId
-        ) {
-          continue;
-        }
-
-        // ==========================================
-        // SUBSCRIPTION STATUS VALIDATION
-        // ==========================================
-
-        const purchaseDate = new Date(tx.purchaseDate);
-
-        let expiryDate = new Date(tx.expiresDate);
-
-        let autoRenew = false;
-
-        const renewal = item.signedRenewalInfo
-          ? await verifier.verifyAndDecodeRenewalInfo(item.signedRenewalInfo)
-          : null;
-
-        if (renewal) {
-          autoRenew = renewal.autoRenewStatus === 1;
-        }
-
-        // ==========================================
-        // REVOKED SUBSCRIPTION
-        // ==========================================
-
-        if (tx.revocationDate) {
-          continue;
-        }
-
-        // ==========================================
-        // BILLING GRACE PERIOD
-        // ==========================================
-
-        if (item.status === 4) {
-          if (!renewal?.gracePeriodExpiresDate) {
-            continue;
-          }
-
-          expiryDate = new Date(renewal.gracePeriodExpiresDate);
-        }
-
-        // ==========================================
-        // ACTIVE SUBSCRIPTION VALIDATION
-        // ==========================================
-
-        const eligibleStatus = item.status === 1 || item.status === 4;
-
-        if (
-          !eligibleStatus ||
-          !Number.isFinite(expiryDate.getTime()) ||
-          expiryDate.getTime() <= Date.now()
-        ) {
-          continue;
-        }
-
-        return {
-          platform: "IOS",
-          productId: expectedProductId,
-          transactionId: tx.transactionId,
-          originalTransactionId: tx.originalTransactionId,
-          purchaseDate,
-          expiryDate,
-          autoRenew,
-          storeStatus: String(item.status),
-          environment,
-          rawResponse: {
-            transaction: tx,
-            status: item.status,
-          },
-        };
-      }
-
-      throw new Error("No eligible Apple subscription for this product");
-    } catch (error) {
-      lastError = error;
-
-      // Retry sandbox only for Apple's documented
-      // environment mismatch response.
-      if (environment === Environment.PRODUCTION) {
-        const code = (error as any)?.apiError;
-
-        if (code === 4040010) {
-          continue;
-        }
-      }
-
-      break;
-    }
+  const environment = process.env.APPLE_PACKAGE_ENVIRONMENT ?? Environment.PRODUCTION;
+  if (
+    environment !== Environment.PRODUCTION &&
+    !(environment === Environment.SANDBOX && process.env.NODE_ENV !== "production")
+  ) {
+    throw new Error("Invalid Apple package environment");
   }
 
-  throw lastError instanceof Error
-    ? lastError
-    : new Error("Apple subscription verification failed");
+  console.log("Apple subscription verification", { environment });
+  const client = createAppleClient(environment, config);
+
+  const verifier = createAppleVerifier(environment, config);
+
+  const response = await client.getAllSubscriptionStatuses(transactionId);
+
+  const transactions = (response.data ?? []).flatMap(
+    (group) => group.lastTransactions ?? [],
+  );
+
+  for (const item of transactions) {
+    if (!item.signedTransactionInfo) {
+      continue;
+    }
+
+    const tx = await verifier.verifyAndDecodeTransaction(
+      item.signedTransactionInfo,
+    );
+
+    if (tx.productId !== expectedProductId) {
+      continue;
+    }
+
+    if (
+      !tx.expiresDate ||
+      !tx.purchaseDate ||
+      !tx.transactionId ||
+      !tx.originalTransactionId
+    ) {
+      continue;
+    }
+
+    // ==========================================
+    // SUBSCRIPTION STATUS VALIDATION
+    // ==========================================
+
+    const purchaseDate = new Date(tx.purchaseDate);
+
+    let expiryDate = new Date(tx.expiresDate);
+
+    let autoRenew = false;
+
+    const renewal = item.signedRenewalInfo
+      ? await verifier.verifyAndDecodeRenewalInfo(item.signedRenewalInfo)
+      : null;
+
+    if (renewal) {
+      autoRenew = renewal.autoRenewStatus === 1;
+    }
+
+    // ==========================================
+    // REVOKED SUBSCRIPTION
+    // ==========================================
+
+    if (tx.revocationDate) {
+      continue;
+    }
+
+    // ==========================================
+    // BILLING GRACE PERIOD
+    // ==========================================
+
+    if (item.status === 4) {
+      if (!renewal?.gracePeriodExpiresDate) {
+        continue;
+      }
+
+      expiryDate = new Date(renewal.gracePeriodExpiresDate);
+    }
+
+    // ==========================================
+    // ACTIVE SUBSCRIPTION VALIDATION
+    // ==========================================
+
+    const eligibleStatus = item.status === 1 || item.status === 4;
+
+    if (
+      !eligibleStatus ||
+      !Number.isFinite(expiryDate.getTime()) ||
+      expiryDate.getTime() <= Date.now()
+    ) {
+      continue;
+    }
+
+    return {
+      platform: "IOS",
+      productId: expectedProductId,
+      transactionId: tx.transactionId,
+      originalTransactionId: tx.originalTransactionId,
+      purchaseDate,
+      expiryDate,
+      autoRenew,
+      storeStatus: String(item.status),
+      environment,
+      rawResponse: {
+        transaction: tx,
+        status: item.status,
+      },
+    };
+  }
+
+  throw new Error("No eligible Apple subscription for this product");
 };

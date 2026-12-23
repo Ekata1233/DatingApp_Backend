@@ -9,7 +9,6 @@ const clearExperienceCache = async () => {
   await redis.del(ALL_CACHE_KEY);
   await redis.del(ACTIVE_CACHE_KEY);
 
-  console.log("🗑️ Experience cache cleared");
 };
 
 export const createExperience = async (payload: IExperiencePayload) => {
@@ -29,10 +28,8 @@ export const createExperience = async (payload: IExperiencePayload) => {
 export const getAllExperience = async () => {
   const cached = await redis.get(ALL_CACHE_KEY);
   if (cached) {
-    console.log("✅ Cache Hit: experience:all");
     return cached;
   }
-  console.log("📦 Cache Miss: experience:all");
 
   const experiences = await prisma.experience.findMany({
     orderBy: {
@@ -78,10 +75,8 @@ export const deleteExperience = async (id: number) => {
 export const getActiveExperience = async () => {
   const cached = await redis.get(ACTIVE_CACHE_KEY);
   if (cached) {
-    console.log("✅ Cache Hit: experience:active");
     return cached;
   }
-  console.log("📦 Cache Miss: experience:active");
 
   const experiences = await prisma.experience.findMany({
     where: {
