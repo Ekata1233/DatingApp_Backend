@@ -5,6 +5,7 @@ import {
 } from "express";
 
 import {
+  AccountBlockedError,
   logoutService,
   sendOtp,
   verifyOtp,
@@ -81,6 +82,10 @@ export const sendOtpController = async (
    VERIFY OTP
 ========================================================= */
 
+/* =========================================================
+   VERIFY OTP
+========================================================= */
+
 export const verifyOtpController = async (
   req: Request,
   res: Response,
@@ -92,59 +97,78 @@ export const verifyOtpController = async (
       referralCode,
     } = req.body;
 
-    const result =
-      await verifyOtp({
-        phoneNumber,
-        otp,
-        referralCode,
-      });
+    const result = await verifyOtp({
+      phoneNumber,
+      otp,
+      referralCode,
+    });
 
-    return res
-      .status(200)
-      .json({
-        success: true,
+    return res.status(200).json({
+      success: true,
 
-        message:
-          "OTP verified successfully",
+      message: "OTP verified successfully",
 
-        data: result,
-      });
+      data: result,
+    });
+
   } catch (error: any) {
-    console.error(
-      "Verify OTP Error:",
-      error,
-    );
+
+    // =====================================================
+    // BLOCKED ACCOUNT
+    // =====================================================
+
+    if (error instanceof AccountBlockedError) {
+      return res.status(403).json({
+        success: false,
+
+        code: "ACCOUNT_BLOCKED",
+
+        message: error.message,
+
+        data: {
+          account_status: "BLOCKED",
+
+          is_account_blocked: true,
+
+          blocked_reason:
+            error.blocked_reason ||
+            "Violation of community guidelines.",
+
+          blocked_at: error.blocked_at,
+
+          report_count: error.report_count,
+        },
+      });
+    }
+
+    console.error("Verify OTP Error:", error);
 
     // =====================================================
     // DELETED ACCOUNT
     // =====================================================
 
-    if (
-      error?.message ===
-      "ACCOUNT_DELETED"
-    ) {
-      return res
-        .status(403)
-        .json({
-          success: false,
-
-          code:
-            "ACCOUNT_DELETED",
-
-          message:
-            "This account has been deleted. You cannot login with this account.",
-        });
-    }
-
-    return res
-      .status(400)
-      .json({
+    if (error?.message === "ACCOUNT_DELETED") {
+      return res.status(403).json({
         success: false,
 
+        code: "ACCOUNT_DELETED",
+
         message:
-          error?.message ||
-          "OTP verification failed",
+          "This account has been deleted. You cannot login with this account.",
       });
+    }
+
+    // =====================================================
+    // OTHER ERRORS
+    // =====================================================
+
+    return res.status(400).json({
+      success: false,
+
+      message:
+        error?.message ||
+        "OTP verification failed",
+    });
   }
 };
 
