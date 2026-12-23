@@ -13,6 +13,7 @@ import {
 } from "./googlePlayBoost.service";
 import { createHash } from "node:crypto";
 import { GooglePlayInput } from "./boost-purchase.types";
+import { validateAppleBoostOption, verifyAppleBoost } from "./appleBoost.service";
 import { BOOST_GOOGLE_PRODUCTS } from "./boostGoogleProducts";
 
 type WalletPurchaseInput = {
@@ -31,6 +32,52 @@ export const purchaseBoostService = async (
     return purchaseBoostWithGooglePlayService(userId, input);
   }
 
+  if (input.paymentMethod === "APPLE_STORE") {
+    const environment = await verifyAppleBoost(userId, input);
+    const { transactionId, productId, boostOptionId } = input;
+    const reference = `apple_boost_${transactionId}`;
+    const priorResult = async () => {
+      const payment = await prisma.payment.findUnique({ where: { payment_id: reference } });
+      if (!payment) return null;
+      const receipt = payment.gatewayResponse as Prisma.JsonObject | null;
+      console.log("Apple boost existing payment", {
+        productId, boostOptionId, environment,
+        ownerMatch: payment.userId === userId,
+        status: payment.status,
+        productMatch: receipt?.productId === productId,
+        optionMatch: receipt?.boostOptionId === boostOptionId,
+      });
+      if (payment.userId !== userId || payment.status !== "COMPLETED" ||
+          payment.purpose !== "BOOST" || receipt?.provider !== "APPLE_STORE" ||
+          receipt.productId !== productId || receipt.environment !== environment ||
+          receipt.boostOptionId !== boostOptionId || !receipt.result) {
+        throw new Error("APPLE_BOOST_CONFLICT");
+      }
+      console.log("Apple boost retry returning original receipt", { productId, boostOptionId });
+      return receipt.result;
+    };
+    const prior = await priorResult();
+    if (prior) return prior;
+    try {
+      const result = await creditStoreBoost(userId, boostOptionId, reference, {
+        provider: "APPLE_STORE", transactionId, productId, environment,
+      });
+      console.log("Apple boost credit committed", {
+        productId, boostOptionId, environment,
+        credited: result.purchasedBoosts,
+        remaining: result.userBoost.remainingBoosts,
+      });
+      return result;
+    } catch (error) {
+      // A concurrent request may have committed the same unique payment first.
+      if (error instanceof Prisma.PrismaClientKnownRequestError &&
+          (error.code === "P2002" || error.code === "P2034")) {
+        const committed = await priorResult();
+        if (committed) return committed;
+      }
+      throw error;
+    }
+  }
   throw new Error("INVALID_PAYMENT_METHOD");
 };
 
@@ -362,6 +409,36 @@ export const purchaseBoostWithGooglePlayService = async (
 
   const paymentReference = `gplay_boost_${tokenHash}`;
 
+  const result = await creditStoreBoost(userId, boostOptionId, paymentReference, {
+    provider: "GOOGLE_PLAY",
+    orderId: verified.orderId ?? null,
+    productId,
+    purchaseTokenHash: tokenHash,
+  });
+  // 5. Consume after entitlement is committed.
+  // Production: persist/retry this operation if Google is unavailable.
+  try {
+    await consumeGooglePlayBoostPurchase(productId, purchaseToken);
+  } catch (error) {
+    console.error("Google Play consumption pending retry", {
+      purchaseId: result.purchaseId,
+      error,
+    });
+  }
+
+  return result;
+};
+
+type StorePayment =
+  | { provider: "GOOGLE_PLAY"; orderId: string | null; productId: string; purchaseTokenHash: string }
+  | { provider: "APPLE_STORE"; transactionId: string; productId: string; environment: string };
+
+async function creditStoreBoost(
+  userId: string,
+  boostOptionId: string,
+  paymentReference: string,
+  store: StorePayment,
+) {
   // 4. Atomic purchase and credit
   const result = await prisma.$transaction(
     async (tx) => {
@@ -392,8 +469,15 @@ export const purchaseBoostWithGooglePlayService = async (
         throw new Error("INVALID_BOOST_PRICE");
       }
 
-      // Unique payment reference prevents replay
-      // Adapt field names to your existing Payment model.
+      if (store.provider === "APPLE_STORE") {
+        console.log("Apple boost database option", {
+          productId: store.productId, boostOptionId, boostId: boostOption.boost_id,
+          count: boostOption.boostCount, duration: boostOption.timePerBoost,
+        });
+        validateAppleBoostOption(store.productId, boostOption);
+      }
+
+      // Unique payment reference prevents replay.
       const payment = await tx.payment.create({
         data: {
           userId,
@@ -403,12 +487,8 @@ export const purchaseBoostWithGooglePlayService = async (
           status: "COMPLETED",
           purpose: "BOOST",
           paidAt: new Date(),
-          gatewayResponse: {
-            provider: "GOOGLE_PLAY",
-            orderId: verified.orderId ?? null,
-            productId,
-            purchaseTokenHash: tokenHash,
-          },
+          transactionId: store.provider === "APPLE_STORE" ? store.transactionId : undefined,
+          gatewayResponse: store,
         },
       });
 
@@ -418,13 +498,12 @@ export const purchaseBoostWithGooglePlayService = async (
           boostOptionId: boostOption.id,
           quantity: boostOption.boostCount,
           amount,
-          paymentMethod: PurchasePaymentMethod.GOOGLE_PLAY,
+          paymentMethod: store.provider,
 
           paymentId: payment.payment_id,
         },
       });
 
-      console.log("@@@@@@@@@boost purchase : ", purchase);
       const now = new Date();
 
       const existingUserBoost = await tx.userBoost.findFirst({
@@ -473,11 +552,13 @@ export const purchaseBoostWithGooglePlayService = async (
         });
       }
 
-      return {
+      const receipt = {
         purchaseId: purchase.id,
         paymentId: payment.id,
-        paymentMethod: "GOOGLE_PLAY",
-        orderId: verified.orderId,
+        paymentMethod: store.provider,
+        ...(store.provider === "APPLE_STORE"
+          ? { transactionId: store.transactionId, productId: store.productId }
+          : { orderId: store.orderId }),
         boostOptionId: boostOption.id,
         boostType: boostOption.boost.name,
         packageName: boostOption.label,
@@ -491,6 +572,16 @@ export const purchaseBoostWithGooglePlayService = async (
           expiresAt: userBoost.expires_at,
         },
       };
+      if (store.provider === "APPLE_STORE") {
+        // Save the original response atomically for retries after a lost response.
+        await tx.payment.update({
+          where: { id: payment.id },
+          data: { gatewayResponse: {
+            ...store, boostOptionId, result: JSON.parse(JSON.stringify(receipt)),
+          } },
+        });
+      }
+      return receipt;
     },
     {
       isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
@@ -499,16 +590,5 @@ export const purchaseBoostWithGooglePlayService = async (
     },
   );
 
-  // 5. Consume after entitlement is committed.
-  // Production: persist/retry this operation if Google is unavailable.
-  try {
-    await consumeGooglePlayBoostPurchase(productId, purchaseToken);
-  } catch (error) {
-    console.error("Google Play consumption pending retry", {
-      purchaseId: result.purchaseId,
-      error,
-    });
-  }
-
   return result;
-};
+}
