@@ -832,7 +832,22 @@ return {
 export const getUserEventByIdService = async (
   eventId: string,
   userId: string | null,
-   reactivationId: string | null = null,
+) => {
+  const published = await prisma.eventReactivation.findFirst({
+    where: { eventId, status: "PUBLISHED" },
+    orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
+    select: { id: true },
+  });
+
+  return published
+    ? getUserReactivationByIdService(published.id, userId)
+    : getEventDetailsForDateSource(eventId, userId, null);
+};
+
+const getEventDetailsForDateSource = async (
+  eventId: string,
+  userId: string | null,
+  reactivationId: string | null,
 ) => {
   const now = new Date();
 
@@ -1643,15 +1658,19 @@ const whosJoining = eventDate
         : "Trending"
       : null,
 
- // EVENT SOURCE
+    // EVENT SOURCE
+    eventSource: reactivationId ? "REACTIVATED" : "ORIGINAL",
+    isReactivated: !!reactivationId,
+    reactivationId,
+    // Reserve the JSON field order for the reactivation response.
+    ...(reactivationId && {
+      reactivationStatus: undefined,
+      reactivation: undefined,
+      proposedDates: undefined,
+      publishedDates: undefined,
+      hasPublishedDates: undefined,
+    }),
 
-  eventSource: reactivationId
-    ? "REACTIVATED"
-    : "ORIGINAL",
-
-  isReactivated: !!reactivationId,
-
-  reactivationId: reactivationId,
     totalLikes: _count.likes,
     isLiked: (likes?.length ?? 0) > 0,
     isTicketBooked: (bookings?.length ?? 0) > 0,
@@ -1884,7 +1903,7 @@ export const getUserReactivationByIdService = async (
   // ====================================================
 
   const eventDetails =
-    await getUserEventByIdService(
+    await getEventDetailsForDateSource(
       reactivation.eventId,
       userId,
       reactivation.id,

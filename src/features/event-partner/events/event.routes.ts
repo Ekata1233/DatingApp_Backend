@@ -1,6 +1,7 @@
 import { Router } from "express";
 
 import {
+  getCheckedInUsersController,
   saveEventController,
   getAllEventsController,
   getEventByIdController,
@@ -25,6 +26,15 @@ const router = Router();
 const organizerRoleAccess = requirePartnerRole("ORGANIZER");
 const organizerAccess = [partnerAuthMiddleware, organizerRoleAccess];
 const hostRoleAccess = requirePartnerRole("HOST");
+
+router.get(
+  [
+    "/events/:eventId/checked-in-users",
+    "/events/:eventId/reactivations/:reactivationId/checked-in-users",
+  ],
+  organizerAccess,
+  getCheckedInUsersController,
+);
 
 // CREATE EVENT
 router.post(

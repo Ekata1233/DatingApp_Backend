@@ -3,6 +3,54 @@ import {
   EventReactiveStatus,
 } from "@prisma/client";
 import { EventServiceError } from "./event.types";
+import { prisma } from "../../../prisma/prismaClient";
+
+export const expireSubmittedReactivations = async (now = new Date()) => {
+  // Unpublished requests have proposed dates only, so cannot have bookings.
+  const due: Prisma.EventReactivationWhereInput = {
+    status: "SUBMITTED",
+    event: { isDeleted: false, deletedAt: null },
+    publishedDates: { none: {} },
+    dates: {
+      some: {},
+      every: { endDateTime: { lte: now } },
+    },
+  };
+
+  const requests = await prisma.eventReactivation.findMany({
+    where: due,
+    select: { id: true, eventId: true, createdAt: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: 200,
+  });
+
+  for (const { id, eventId, createdAt } of requests) {
+    await prisma.$transaction(async (tx) => {
+      const updated = await tx.eventReactivation.updateMany({
+        where: { ...due, id },
+        data: { status: "EXPIRED", expiredAt: now },
+      });
+      if (!updated.count) return;
+
+      // Preserve the original event status and any newer request.
+      await tx.event.updateMany({
+        where: {
+          id: eventId,
+          eventReactiveStatus: "SUBMITTED",
+          reactivations: {
+            none: {
+              OR: [
+                { createdAt: { gt: createdAt } },
+                { createdAt, id: { gt: id } },
+              ],
+            },
+          },
+        },
+        data: { eventReactiveStatus: "EXPIRED" },
+      });
+    });
+  }
+};
 
 type LifecycleStatus = Extract<
   EventReactiveStatus,
