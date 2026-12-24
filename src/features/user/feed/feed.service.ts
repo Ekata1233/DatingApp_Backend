@@ -650,6 +650,78 @@ export const getFeedService = async ({
   }
 
   // ========================================================
+  // VIP FILTER: LIKED ME FIRST
+  // ========================================================
+  if (filters?.likedMeFirst === true && !hasActiveVip) {
+    return {
+      users: [],
+      nextCursor: null,
+      filterRestricted: true,
+      message: "Liked Me First filter is available only for VIP and VIP Elite users.",
+    };
+  }
+
+  // ========================================================
+  // VIP FILTER: TRUST SCORE
+  // ========================================================
+  if (filters?.trustScoreMin !== undefined || filters?.trustScoreMax !== undefined) {
+    if (!hasActiveVip) {
+      return {
+        users: [],
+        nextCursor: null,
+        filterRestricted: true,
+        message: "Trust score filter is available only for VIP and VIP Elite users.",
+      };
+    }
+
+    const { trustScoreMin, trustScoreMax } = filters;
+    if (
+      [trustScoreMin, trustScoreMax].some(
+        (value) =>
+          value !== undefined &&
+          (!Number.isInteger(value) || value < 0 || value > 100),
+      ) ||
+      (trustScoreMin !== undefined && trustScoreMax !== undefined && trustScoreMin > trustScoreMax)
+    ) {
+      return {
+        users: [],
+        nextCursor: null,
+        message: "Invalid trust score range. Trust score must be between 0 and 100.",
+      };
+    }
+  }
+
+  // ========================================================
+  // VIP FILTER: SALARY RANGE
+  // ========================================================
+  if (filters?.salaryMin !== undefined || filters?.salaryMax !== undefined) {
+    if (!hasActiveVip) {
+      return {
+        users: [],
+        nextCursor: null,
+        filterRestricted: true,
+        message: "Salary range filter is available only for VIP and VIP Elite users.",
+      };
+    }
+
+    const { salaryMin, salaryMax } = filters;
+    if (
+      [salaryMin, salaryMax].some(
+        (value) =>
+          value !== undefined &&
+          (!Number.isInteger(value) || value < 0 || value > 2147483647),
+      ) ||
+      (salaryMin !== undefined && salaryMax !== undefined && salaryMin > salaryMax)
+    ) {
+      return {
+        users: [],
+        nextCursor: null,
+        message: "Invalid salary range.",
+      };
+    }
+  }
+
+  // ========================================================
   // VIP FILTER: FAMILY INCOME
   // ========================================================
 
@@ -897,6 +969,20 @@ export const getFeedService = async ({
   // SQL MATCH CONDITIONS
   // ========================================================
 
+  const likedMeFirstCondition =
+    filters?.likedMeFirst === true
+      ? Prisma.sql`
+          AND EXISTS (
+            SELECT 1
+            FROM swipes incoming
+            WHERE incoming."swiperId" = u.id
+              AND incoming."targetUserId" = ${userId}::uuid
+              AND incoming.action = 'LIKE'::"SwipeAction"
+              AND incoming."isMutual" = FALSE
+          )
+        `
+      : Prisma.empty;
+
   const matchConditions = Prisma.sql`
         u.deleted_at IS NULL
         AND u.account_status = 'ACTIVE'::"AccountStatus"
@@ -963,7 +1049,9 @@ AND (
             AND s."targetUserId" = u.id
         )
 
-          AND NOT EXISTS (
+        ${likedMeFirstCondition}
+
+        AND NOT EXISTS (
           SELECT 1
           FROM "ConversationParticipant" cp_me
           INNER JOIN "ConversationParticipant" cp_other
