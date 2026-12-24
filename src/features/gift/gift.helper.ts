@@ -2,6 +2,14 @@ import { MessageType, Prisma, TransactionSource, TransactionStatus, TransactionT
 import { SendEngagementDTO } from "../engagement/engagement.validation";
 import { AppError } from "../rose/AppError";
 
+export function assertGiftReceiverAvailable(
+  receiver: { account_status: string; deleted_at: Date | null },
+) {
+  if (receiver.account_status === "DELETED" || receiver.deleted_at !== null) {
+    throw new AppError(403, "This account has been deleted. You can no longer send gifts.");
+  }
+}
+
 interface CreateGiftMessageData {
   conversationId: string;
   senderId: string;
@@ -57,12 +65,15 @@ export const createBundleGift = async (
     select: {
       id: true,
       full_name: true,
+      account_status: true,
+      deleted_at: true,
     },
   });
 
   if (!receiver) {
     throw new AppError(404, "Receiver not found.");
   }
+  assertGiftReceiverAvailable(receiver);
 
   /* -------------------------------------------------------------------------- */
   /*                                Gift Validation                             */

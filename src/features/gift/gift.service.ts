@@ -9,7 +9,7 @@ import { AppError } from "../rose/AppError";
 import { GiftRepository } from "./gift.repository";
 import { SendGiftDTO } from "./gift.validation";
 import { getOrCreateConversation } from "../chat/chat.helper";
-import { createGiftChatMessage } from "./gift.helper";
+import { assertGiftReceiverAvailable, createGiftChatMessage } from "./gift.helper";
 import { createNotification } from "../notification/notification.service";
 
 export const sendGiftService = async (
@@ -28,6 +28,7 @@ export const sendGiftService = async (
   if (!receiver) {
     throw new AppError(404, "Receiver not found.");
   }
+  assertGiftReceiverAvailable(receiver);
 
   // Gift
   const gift = await GiftRepository.findGiftById(giftId);

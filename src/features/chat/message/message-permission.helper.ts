@@ -14,11 +14,20 @@ export async function validateMessagePermission(
   receiverId: string,
   reply?: { conversationId: string; messageType: MessageType },
 ) {
-  const settings = await prisma.userPrivacySettings.findUnique({
-    where: { userId: receiverId },
-    select: { messagePermission: true },
+  const receiver = await prisma.user.findUnique({
+    where: { id: receiverId },
+    select: {
+      account_status: true,
+      deleted_at: true,
+      privacySettings: { select: { messagePermission: true } },
+    },
   });
-  const permissions = new Set(settings?.messagePermission);
+  if (!receiver) throw new AppError(404, "RECEIVER_NOT_FOUND");
+  if (receiver.account_status === "DELETED" || receiver.deleted_at !== null) {
+    throw new AppError(403, "This account has been deleted. You can no longer send messages.");
+  }
+
+  const permissions = new Set(receiver.privacySettings?.messagePermission);
   if (!permissions.size) permissions.add(MessagePermission.MATCHES_ONLY);
 
   if (permissions.has("MATCHES_ONLY")) {

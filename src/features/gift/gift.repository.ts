@@ -18,6 +18,8 @@ findReceiver(receiverId: string) {
     select: {
       id: true,
       full_name: true,
+      account_status: true,
+      deleted_at: true,
       photos: {
         where: {
           is_primary: true,
