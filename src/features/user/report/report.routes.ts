@@ -7,7 +7,7 @@ import { reportErrorHandler } from "./report.shared";
 const userReports = Router();
 userReports.post("/", authMiddleware, createUserReportController);
 userReports.get("/my", authMiddleware, getMyReportsController);
-userReports.get("/received/:userId", authMiddleware, receivedReports);
+userReports.get("/received/:userId", receivedReports);
 userReports.get("/:reportId", authMiddleware, getMyReportByIdController);
 
 // The central router mounts this same module under both /user and /admin.

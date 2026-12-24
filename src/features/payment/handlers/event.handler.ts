@@ -282,6 +282,7 @@ export const confirmsEventBooking = async (
 
   if (
     booking.status !== EventBookingStatus.PENDING &&
+    booking.status !== EventBookingStatus.EXPIRED &&
     booking.status !== EventBookingStatus.PAYMENT_PENDING
   ) {
     throw new Error("Booking cannot be confirmed");
@@ -304,6 +305,32 @@ export const confirmsEventBooking = async (
 
   if (payment.currency !== "INR") {
     throw new Error("Invalid payment currency");
+  }
+
+  // A late gateway capture must not reclaim seats already released to other users.
+  if (booking.status === EventBookingStatus.EXPIRED) {
+    if (booking.paymentId === payment.id && booking.paymentStatus === "PAID") return booking;
+    return tx.eventBooking.update({
+      where: { id: booking.id, status: "EXPIRED", updatedAt: booking.updatedAt },
+      data: {
+        paymentId: payment.id,
+        paymentStatus: "PAID",
+        paidAmount: paymentAmount,
+        refundEligible: true,
+        refundAmount: paymentAmount,
+        refundStatus: "REQUESTED",
+        refundRequestedAt: new Date(),
+        refundReason: "Payment received after booking expiry",
+        histories: {
+          create: {
+            action: "LATE_PAYMENT_REVIEW_REQUIRED",
+            actorType: "PAYMENT_GATEWAY",
+            metadata: { paymentId: payment.id },
+          },
+        },
+      },
+      include: { tickets: true },
+    });
   }
 
   // ==========================================
@@ -351,6 +378,8 @@ export const confirmsEventBooking = async (
   await tx.eventBooking.update({
     where: {
       id: booking.id,
+      status: { in: ["PENDING", "PAYMENT_PENDING"] },
+      expiredAt: null,
     },
     data: {
       paymentId: payment.id,

@@ -54,8 +54,6 @@ export const createIntention = async (payload: IIntention) => {
   // ✅ Clear cache after successful DB operation
   await redis.del(CACHE_KEY);
 
-  console.log("🗑️ Intention cache cleared");
-
   return result;
 };
 
@@ -63,11 +61,9 @@ export const getAllIntentions = async () => {
   // 1. Check Redis
   const cached = await redis.get(CACHE_KEY);
   if (cached) {
-    console.log("✅ Data from Redis");
     return cached;
   }
 
-  console.log("📦 Data from Database");
 
   // 2. Get from DB
   const intentions = await prisma.intention.findMany({
@@ -94,8 +90,6 @@ export const deleteIntention = async () => {
 
   // ✅ Clear cache
   await redis.del(CACHE_KEY);
-
-  console.log("🗑️ Intention cache cleared");
 
   return result;
 };

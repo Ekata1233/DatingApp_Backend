@@ -780,17 +780,7 @@ export const reviewAdminEventService = async (
             tx
           );
 
-        console.log(
-          "[ADMIN EVENT REVIEW] Organizer attention created",
-          {
-            attentionId: attention.id,
-            eventId: existingEvent.id,
-            businessId: business.id,
-            type: attention.type,
-            priority: attention.priority,
-            status: attention.status,
-          }
-        );
+       
       }
 
       // ==========================================
@@ -819,14 +809,7 @@ export const reviewAdminEventService = async (
             tx
           );
 
-        console.log(
-          "[ADMIN EVENT REVIEW] Organizer attention resolved",
-          {
-            eventId: existingEvent.id,
-            resolvedCount:
-              resolvedAttention.resolvedCount,
-          }
-        );
+       
       }
 
       // ==========================================

@@ -17,10 +17,6 @@ export interface GetWalletQuery {
 //   amount: number;
 // }
 
-export interface AddMoneyData {
+export type AddMoneyData = import("./wallet.validation").AddMoneyInput & {
   userId: string;
-  amount: number;
-  productId: string;
-  orderId: string;
-  purchaseToken: string;
-}
+};

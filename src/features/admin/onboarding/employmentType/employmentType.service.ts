@@ -17,7 +17,6 @@ const clearEmploymentTypeCache = async () => {
     await redis.del(...keys);
   }
 
-  console.log("🗑️ Employment Type cache cleared");
 };
 
 /**
@@ -66,10 +65,8 @@ export const updateEmploymentType = async (
 export const getAllEmploymentType = async () => {
   const cached = await redis.get(ALL_CACHE_KEY);
   if (cached) {
-    console.log("✅ Cache Hit: employmentType:all");
     return cached;
   }
-  console.log("📦 Cache Miss: employmentType:all");
 
   const employmentTypes = await prisma.employmentType.findMany({
     orderBy: {
@@ -89,10 +86,8 @@ export const getEmploymentTypeById = async (
   const cacheKey = `${SINGLE_CACHE_PREFIX}:${id}`;
   const cached = await redis.get(cacheKey);
   if (cached) {
-    console.log(`✅ Cache Hit: ${cacheKey}`);
     return cached;
   }
-  console.log(`📦 Cache Miss: ${cacheKey}`);
 
   const employmentType = await prisma.employmentType.findUnique({
     where: {
@@ -128,10 +123,8 @@ export const removeEmploymentType = async (
 export const getActiveEmploymentType = async () => {
   const cached = await redis.get(ACTIVE_CACHE_KEY);
   if (cached) {
-    console.log("✅ Cache Hit: employmentType:active");
     return cached;
   }
-  console.log("📦 Cache Miss: employmentType:active");
 
   const employmentTypes = await prisma.employmentType.findMany({
     where: {

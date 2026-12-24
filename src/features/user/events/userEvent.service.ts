@@ -1,5 +1,7 @@
 
 import { EventVisibility, Prisma } from "@prisma/client";
+import { eventPaymentWindowMs, PendingEventPaymentError } from "../../payment/event-payment-window";
+import { expireUnpaidEventBookings } from "../../payment/event-booking-expiry";
 
 import {
   GetUserEventsQuery,
@@ -830,15 +832,26 @@ return {
 export const getUserEventByIdService = async (
   eventId: string,
   userId: string | null,
-   reactivationId: string | null = null,
+) => {
+  const published = await prisma.eventReactivation.findFirst({
+    where: { eventId, status: "PUBLISHED" },
+    orderBy: [{ publishedAt: "desc" }, { id: "desc" }],
+    select: { id: true },
+  });
+
+  return published
+    ? getUserReactivationByIdService(published.id, userId)
+    : getEventDetailsForDateSource(eventId, userId, null);
+};
+
+const getEventDetailsForDateSource = async (
+  eventId: string,
+  userId: string | null,
+  reactivationId: string | null,
 ) => {
   const now = new Date();
 
-  console.log("[USER EVENT DETAILS] Request:", {
-    eventId,
-    userId,
-    isAuthenticated: !!userId,
-  });
+ 
 
   // ====================================================
   // STEP 1 - RESOLVE USER MEMBERSHIP
@@ -857,10 +870,7 @@ export const getUserEventByIdService = async (
 
   const allowedVisibilities = getAllowedEventVisibilities(membership.visibility);
 
-  console.log("[USER EVENT DETAILS] Membership:", {
-    packageType: membership.packageType,
-    visibility: allowedVisibilities,
-  });
+ 
 
   // ====================================================
   // STEP 3 - AVAILABLE EVENT DATE FILTER
@@ -1414,35 +1424,9 @@ const debugEvent = await prisma.event.findUnique({
   },
 });
 
-console.log("[DEBUG] Requested Event ID:", eventId);
-
-console.log("[DEBUG] Database Event:", debugEvent);
-
-console.log("[DEBUG] User ID:", userId);
-
-console.log("[DEBUG] Membership:", membership);
-
-console.log("[DEBUG] Allowed Visibilities:", allowedVisibilities);
 
 if (debugEvent) {
-  console.log("[DEBUG] Condition Check:", {
-    eventExists: true,
-
-    isPublished:
-      debugEvent.status === "PUBLISHED",
-
-    isNotDeleted:
-      debugEvent.isDeleted === false,
-
-    deletedAtIsNull:
-      debugEvent.deletedAt === null,
-
-    visibilityMatched:
-      debugEvent.visibility !== null &&
-      allowedVisibilities.includes(
-        debugEvent.visibility,
-      ),
-  });
+  
 }
   // ====================================================
   // STEP 6 - GET NEAREST UPCOMING EVENT DATE
@@ -1573,12 +1557,7 @@ const whosJoining = eventDate
       users: [],
     };
 
-console.log("[WHO'S JOINING]", {
-  eventId: event.id,
-  eventDateId: eventDate?.id,
-  totalBookedUsers: whosJoining.totalBookedUsers,
-  usersCount: whosJoining.users.length,
-});
+
 
   // ====================================================
   // STEP 9 - ORGANIZER BUSINESS DETAILS
@@ -1679,15 +1658,19 @@ console.log("[WHO'S JOINING]", {
         : "Trending"
       : null,
 
- // EVENT SOURCE
+    // EVENT SOURCE
+    eventSource: reactivationId ? "REACTIVATED" : "ORIGINAL",
+    isReactivated: !!reactivationId,
+    reactivationId,
+    // Reserve the JSON field order for the reactivation response.
+    ...(reactivationId && {
+      reactivationStatus: undefined,
+      reactivation: undefined,
+      proposedDates: undefined,
+      publishedDates: undefined,
+      hasPublishedDates: undefined,
+    }),
 
-  eventSource: reactivationId
-    ? "REACTIVATED"
-    : "ORIGINAL",
-
-  isReactivated: !!reactivationId,
-
-  reactivationId: reactivationId,
     totalLikes: _count.likes,
     isLiked: (likes?.length ?? 0) > 0,
     isTicketBooked: (bookings?.length ?? 0) > 0,
@@ -1802,38 +1785,7 @@ console.log("[WHO'S JOINING]", {
   // STEP 13 - SUCCESS LOG
   // ====================================================
 
-  console.log(
-    "[USER EVENT DETAILS] Event fetched successfully:",
-    {
-      eventId: event.id,
-
-      title: event.title,
-
-      packageType: membership.packageType,
-
-      totalPhotos: event.photos.length,
-
-      totalDates: event.dates.length,
-
-      totalBookedUsers:
-        bookingSummary?.totalBookedUsers ?? 0,
-
-      totalBookedTickets:
-        bookingSummary?.totalBookedTickets ?? 0,
-
-      totalBookedSeats:
-        bookingSummary?.totalBookedSeats ?? 0,
-
-      averageRating:
-        ratingAndReviews.averageRating,
-
-      totalReviews:
-        ratingAndReviews.totalReviews,
-
-      relatedEventsCount:
-        relatedEvents.length,
-    },
-  );
+ 
 
   // ====================================================
   // STEP 14 - RETURN COMPLETE RESPONSE
@@ -1951,7 +1903,7 @@ export const getUserReactivationByIdService = async (
   // ====================================================
 
   const eventDetails =
-    await getUserEventByIdService(
+    await getEventDetailsForDateSource(
       reactivation.eventId,
       userId,
       reactivation.id,
@@ -2290,6 +2242,24 @@ export const calculateEventCheckoutWithTx = async (
   // STEP 6 - CHECK MAXIMUM TICKETS PER PERSON
   // ==================================================
 
+  const pendingBooking = await tx.eventBooking.findFirst({
+    where: {
+      userId, eventId, eventDateId,
+      status: { in: ["PENDING", "PAYMENT_PENDING"] },
+      paymentStatus: { in: ["UNPAID", "PROCESSING"] },
+      cancelledAt: null,
+      expiredAt: null,
+      createdAt: { gt: new Date(now.getTime() - eventPaymentWindowMs) },
+      // Older bookings have no stored expiry. Resume uses the same ten-minute limit.
+      OR: [{ expiresAt: { gt: now } }, { expiresAt: null }],
+    },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true, bookingNumber: true, totalAmount: true, ticketCount: true,
+      createdAt: true, expiresAt: true,
+    },
+  });
+
   const existingUserTicketCount =
     await tx.eventBookingTicket.count({
       where: {
@@ -2324,6 +2294,19 @@ export const calculateEventCheckoutWithTx = async (
       requestedTicketCount >
     event.maxTicketsPerPerson
   ) {
+    if (pendingBooking && requestedTicketCount <= event.maxTicketsPerPerson) {
+      throw new PendingEventPaymentError({
+        bookingId: pendingBooking.id,
+        bookingNumber: pendingBooking.bookingNumber,
+        totalAmount: pendingBooking.totalAmount.toNumber(),
+        ticketCount: pendingBooking.ticketCount,
+        expiresAt: new Date(Math.min(
+          pendingBooking.createdAt.getTime() + eventPaymentWindowMs,
+          pendingBooking.expiresAt?.getTime() ?? Infinity,
+          eventDate.startDateTime.getTime(),
+        )),
+      });
+    }
     throw new Error(
       `Maximum ${event.maxTicketsPerPerson} ticket(s) allowed per person for this event date`,
     );
@@ -2760,6 +2743,7 @@ export const calculateEventCheckout = async (
   tickets: TicketInput[],
   couponCode?: string,
 ) => {
+  await expireUnpaidEventBookings(eventDateId);
   return prisma.$transaction(
     async (tx) => {
       return calculateEventCheckoutWithTx(

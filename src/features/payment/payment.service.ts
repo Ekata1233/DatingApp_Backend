@@ -915,6 +915,8 @@ import type { RazorpayWebhookPayload } from "./payment.types";
 import { confirmsEventBooking } from "./handlers/event.handler";
 
 import { calculateEventCheckoutWithTx } from "../user/events/userEvent.service";
+import { eventPaymentWindowMs } from "./event-payment-window";
+import { expireUnpaidEventBookings } from "./event-booking-expiry";
 
 import type { TicketInput } from "../user/events/userEvent.types";
 
@@ -1034,6 +1036,8 @@ export const createEventBookingForPayment = async (
   if (data.currency !== "INR") {
     throw new Error("Only INR currency is supported");
   }
+
+  await expireUnpaidEventBookings(data.eventDateId);
 
   // ==========================================
   // STEP 2 - TRANSACTION WITH RETRIES
@@ -1730,6 +1734,7 @@ export const createEventBookingForPayment = async (
               paymentStatus:
                 EventBookingPaymentStatus.UNPAID,
 
+              expiresAt: new Date(Date.now() + eventPaymentWindowMs),
               confirmedAt: null,
 
               // ==========================================
@@ -2559,6 +2564,12 @@ export const createPaymentOrderService = async (
 // EXISTING LOGIC - UNCHANGED
 // ============================================
 
+const expiredPaymentResponse = {
+  success: false,
+  code: "BOOKING_EXPIRED",
+  message: "Payment received after the booking expired. No tickets were issued. Refund review requested.",
+};
+
 export const verifyPaymentService = async (
   userId: string,
   data: VerifyPaymentsDTO,
@@ -2596,6 +2607,10 @@ export const verifyPaymentService = async (
   // =========================================
 
   if (payment.status === PaymentStatus.COMPLETED) {
+    if (payment.purpose === "EVENT_BOOKING" && await prisma.eventBooking.findFirst({
+      where: { userId, paymentId: payment.id, status: "EXPIRED" },
+      select: { id: true },
+    })) return expiredPaymentResponse;
     return {
       success: true,
 
@@ -2738,6 +2753,7 @@ export const verifyPaymentService = async (
   // 7. RESPONSE
   // =========================================
 
+  if (result.eventBooking?.status === "EXPIRED") return expiredPaymentResponse;
   return {
     success: true,
 
@@ -2809,6 +2825,13 @@ export const handleRazorpayWebhookService = async (
         return {
           success: true,
         };
+      }
+
+      if (payment.purpose === PaymentPurpose.WALLET) {
+        // Load lazily because the Razorpay service also imports booking helpers here.
+        const { finalizeRazorpayPayment } = await import("./razorpayPayment/razorpay.service");
+        const result = await finalizeRazorpayPayment(paymentEntity.order_id, paymentEntity.id);
+        return { success: true, alreadyProcessed: result.alreadyProcessed };
       }
 
       if (payment.status === PaymentStatus.COMPLETED) {

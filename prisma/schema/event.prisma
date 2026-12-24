@@ -132,7 +132,8 @@ model Event {
   businessReviews BusinessReview[]
   likes           EventLike[]
   reports         EventReport[]
-  organizerVenue  OrganizerVenue?     @relation(fields: [organizerVenueId], references: [id], onDelete: Restrict)
+  incidentReports EventIncidentReport[]
+  organizerVenue  OrganizerVenue?       @relation(fields: [organizerVenueId], references: [id], onDelete: Restrict)
 
   // Ratings Summary
   averageRating Decimal @default(0) @db.Decimal(3, 2)
@@ -211,6 +212,7 @@ model EventDate {
   businessReviews     BusinessReview[]
   reports             EventReport[]
   organizerAttentions OrganizerAttention[]
+  incidentReports     EventIncidentReport[]
   reactivation        EventReactivation?      @relation(fields: [reactivationId], references: [id], onDelete: Restrict)
 
   createdAt   DateTime  @default(now())

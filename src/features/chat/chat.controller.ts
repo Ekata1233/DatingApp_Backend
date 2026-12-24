@@ -1,5 +1,6 @@
 // src/modules/chat/chat.controller.ts
 
+import { AppError } from "../rose/AppError";
 import { Request, Response } from "express";
 
 import {
@@ -140,7 +141,7 @@ export const sendMessage = async (req: Request, res: Response) => {
   } catch (error) {
     console.error("sendMessage error:", error);
 
-    return res.status(400).json({
+    return res.status(error instanceof AppError ? error.statusCode : 400).json({
       success: false,
       message:
         error instanceof Error ? error.message : "Failed to send message",
@@ -348,7 +349,7 @@ export const inviteToEvent = async (req: Request, res: Response) => {
   } catch (error) {
     console.error("inviteToEvent error:", error);
 
-    return res.status(400).json({
+    return res.status(error instanceof AppError ? error.statusCode : 400).json({
       success: false,
       message:
         error instanceof Error

@@ -89,8 +89,8 @@ export const initializeSocket = (server: HttpServer): SocketIOServer => {
     );
 
     socket.onAny((event, ...args) => {
-      console.log("🔥 SOCKET EVENT RECEIVED:", event);
-      console.log("🔥 SOCKET EVENT PAYLOAD:", args);
+      // console.log("🔥 SOCKET EVENT RECEIVED:", event);
+      // console.log("🔥 SOCKET EVENT PAYLOAD:", args);
     });
 
     /**
@@ -103,9 +103,7 @@ export const initializeSocket = (server: HttpServer): SocketIOServer => {
       "disconnect",
       async (reason) => {
 
-        console.log(
-          `Socket disconnected: ${socket.id}, reason: ${reason}`
-        );
+       
 
 
         /**
@@ -147,7 +145,6 @@ export const initializeSocket = (server: HttpServer): SocketIOServer => {
 
   });
 
-  console.log("✅ Socket.IO initialized");
 
   return io;
 };

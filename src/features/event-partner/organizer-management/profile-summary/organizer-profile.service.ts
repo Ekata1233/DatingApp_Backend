@@ -437,6 +437,11 @@ const reviewFilter: Prisma.BusinessReviewWhereInput = {
           select: {
             id: true,
             full_name: true,
+            photos: {
+              where: { is_primary: true },
+              select: { media_url: true },
+              take: 1,
+            },
           },
         },
 
@@ -648,7 +653,9 @@ const reviewFilter: Prisma.BusinessReviewWhereInput = {
         }];
       });
       const startingPrice = options.sort((a, b) =>
-        Number(b.available) - Number(a.available) || a.discountedPrice - b.discountedPrice
+        Number(b.available) - Number(a.available) ||
+        Number(a.discountedPrice === 0) - Number(b.discountedPrice === 0) ||
+        a.discountedPrice - b.discountedPrice
       )[0];
 
       // --------------------------------------
@@ -891,7 +898,9 @@ const reviewFilter: Prisma.BusinessReviewWhereInput = {
           ? "Anonymous traveller"
           : review.user.full_name,
 
-        photoUrl: null,
+        photoUrl: review.isAnonymous
+          ? null
+          : review.user.photos[0]?.media_url ?? null,
       },
 
       rating: review.rating,

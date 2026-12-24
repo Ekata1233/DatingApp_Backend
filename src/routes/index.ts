@@ -1,3 +1,4 @@
+import partnerIncidentReports from "../features/admin/partner-incident-report/partner-incident-report.routes";
 
 import { Router } from "express";
 import interestRoutes from "../features/admin/onboarding/interestedIn/interestedIn.routes";
@@ -109,7 +110,12 @@ import eventCancellationRoutes from "../features/event-partner/events/eventCance
 import supportContactRoutes from "../features/event-partner/support-contact/partnerSupportContact.routes"
 
 
+import withdrawalRoutes from "../features/wallet/withdrawal/withdrawal.routes";
+import adminWithdrawalRoutes from "../features/admin/withdrawal/withdrawal.routes";
+
 const router = Router();
+router.use("/user/wallet/withdrawal", withdrawalRoutes);
+router.use("/admin/wallet-withdrawals", adminWithdrawalRoutes);
 
 router.use("/interested-in", interestRoutes);
 router.use("/sexual-orientation", sexualOrientationRoutes)
@@ -130,6 +136,7 @@ router.use("/admin", professionRoutes, employmentTypeRoutes, ExperienceRoutes, a
 
 
 router.use("/onboarding", professionRoutes, employmentTypeRoutes, ExperienceRoutes, intentionRoutes, interestRoutes, ambitionRoutes, salaryRangeRoutes, languageRoutes, promptRoutes, referEarnRoute, );
+router.use("/admin/partner-incident-reports", partnerIncidentReports);
 router.use("/user", waitlistRoutes, userRoutes,employementVerificationRoutes,incomeVerificationRoutes,purchaseHistoryRoutes)
 router.use("/legal", legalRoutes);
 router.use("/chat", conversationPromtRoutes);
@@ -265,6 +272,7 @@ import orgnizerPanVerificationRoutes from "../features/event-partner/verificatio
 import orgnizerGSTVerificationRoutes from "../features/event-partner/verification/orgnizer/gst/gst-verification.routes"
 import eventCategoryRoutes from "../features/event-partner/event-category/event-category.routes"
 import eventsRoutes from "../features/event-partner/events/event.routes"
+import incidentReportRoutes from "../features/event-partner/user-report/user-report.routes"
 import eventChatRoutes from "../features/event-partner/chat/eventChat.routes"
 import partnerEventReviewRoutes from "../features/event-partner/events/review/event-review.routes"
 import organizerAccountRoutes from "../features/event-partner/organizer-management/account/account.routes";
@@ -323,6 +331,7 @@ router.use("/event/hosts/onboarding", scopedHostOnboardingRoutes);
 router.use("/event-partner", orgnizerPanVerificationRoutes , orgnizerGSTVerificationRoutes)
 
 router.use("/event-partner/host-management", hostEventRoutes, profileSummaryRoutes, hostProfileRoutes)
+router.use("/event-partner", incidentReportRoutes)
 router.use("/event-partner",eventCategoryRoutes,eventsRoutes,partnerEventReviewRoutes,agreementRoutes)
 router.use("/event-partner",calculateRevenueRoutes)
 

@@ -2506,3 +2506,56 @@ export const resumeEventService = async (
     },
   );
 };
+
+export const getCheckedInUsers = async (
+  businessId: string,
+  params: { eventId: string; reactivationId?: string },
+) => {
+  const tickets = await prisma.eventBookingTicket.findMany({
+    where: {
+      cancelledAt: null,
+      status: { notIn: ["CANCELLED", "NO_SHOW"] },
+      OR: [
+        { checkedInAt: { not: null } },
+        { guests: { some: { checkedInAt: { not: null }, isNoShow: false } } },
+      ],
+      booking: {
+        eventId: params.eventId,
+        eventDate: {
+          eventId: params.eventId,
+          event: { businessDetailsId: businessId, isDeleted: false, deletedAt: null },
+          ...(params.reactivationId && { reactivationId: params.reactivationId }),
+        },
+      },
+    },
+    select: {
+      ticketId: true,
+      checkedInAt: true,
+      booking: { select: { user: { select: { id: true, full_name: true } } } },
+      guests: {
+        select: {
+          id: true,
+          userId: true,
+          fullName: true,
+          checkedInAt: true,
+          isNoShow: true,
+        },
+      },
+    },
+  });
+
+  const users = tickets.flatMap(({ ticketId, checkedInAt, booking, guests }) => {
+    // Use the purchaser only when the ticket has no guest records at all.
+    if (!guests.length) {
+      return [{ id: booking.user.id, name: booking.user.full_name ?? "", ticketId }];
+    }
+
+    return guests
+      .filter(guest => !guest.isNoShow && (checkedInAt || guest.checkedInAt))
+      .map(guest => ({ id: guest.userId ?? guest.id, name: guest.fullName, ticketId }));
+  });
+
+  return users.sort((a, b) =>
+    a.name.localeCompare(b.name) || a.id.localeCompare(b.id) || a.ticketId.localeCompare(b.ticketId)
+  );
+};

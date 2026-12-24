@@ -3,11 +3,7 @@ import { createPrivacySettingsRepository, getPrivacySettingsRepository, updatePr
 
 
 
-interface UpdatePrivacySettingsInput {
-  messagePermission?: MessagePermission;
-  hideFromContacts?: boolean;
-  ghostMode?: boolean;
-}
+import type { UpdatePrivacySettingsInput } from "./privacy-controls.types";
 
 export const getPrivacySettingsService = async (
   userId: string,

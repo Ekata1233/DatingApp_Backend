@@ -23,6 +23,7 @@
 // export default router;
 
 import { Router } from "express";
+import { resumeEventPayment } from "./resume-event-payment";
 import * as controller from "./payment.controller";
 import authMiddleware from "../../middleware/auth.middleware";
 import { createPaymentOrderController, razorpayWebhookController, verifyPaymentController } from "./payment.controller";
@@ -43,6 +44,8 @@ router.post(
   authMiddleware,
   createPaymentOrderController,
 );
+
+router.post("/event/resume", authMiddleware, resumeEventPayment);
 
 router.post(
   "/verify",

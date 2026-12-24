@@ -14,7 +14,7 @@ type TicketType = "MEN" | "WOMEN" | "OTHER" | "COUPLE";
 // VALID PAID BOOKING FILTER
 // ======================================================
 
-const paidBookingWhere = {
+export const paidBookingWhere = {
   paymentStatus: "PAID",
 
   status: {
@@ -30,7 +30,7 @@ const paidBookingWhere = {
 // VALID BOOKED TICKET FILTER
 // ======================================================
 
-const bookedTicketWhere = {
+export const bookedTicketWhere = {
   status: {
     in: ["CONFIRMED", "CHECKED_IN", "CHECKED_OUT", "ATTENDED", "NO_SHOW"],
   },
@@ -160,9 +160,19 @@ type EventBookingSummaryInput = Pick<
   >[];
 };
 export async function getBookedSeatsByDate(dateIds: string[]) {
-  if (!dateIds.length) return new Map<string, number>();
-  const totals = await prisma.$queryRaw<{ eventDateId: string; seats: number }[]>`
-          SELECT b."eventDateId", SUM(t."guestCount")::int AS seats
+  const totals = await getTicketTotalsByDate(dateIds);
+  return new Map(Array.from(totals, ([id, row]) => [id, row.seats] as const));
+}
+
+type TicketTotals = { eventDateId: string; seats: number; tickets: number; men: number; women: number };
+
+export async function getTicketTotalsByDate(dateIds: string[]) {
+  if (!dateIds.length) return new Map<string, TicketTotals>();
+  const totals = await prisma.$queryRaw<TicketTotals[]>`
+          SELECT b."eventDateId", SUM(t."guestCount")::int AS seats,
+                 COUNT(*)::int AS tickets,
+                 (COUNT(*) FILTER (WHERE t."ticketType" = 'MEN'))::int AS men,
+                 (COUNT(*) FILTER (WHERE t."ticketType" = 'WOMEN'))::int AS women
           FROM "EventBooking" b
           JOIN "EventBookingTicket" t ON t."bookingId" = b.id
           WHERE b."eventDateId" IN (${Prisma.join(dateIds.map(id => Prisma.sql`${id}::uuid`))})
@@ -171,7 +181,7 @@ export async function getBookedSeatsByDate(dateIds: string[]) {
             AND b."refundStatus"::text <> ${paidBookingWhere.refundStatus.not}
             AND t.status::text IN (${Prisma.join(bookedTicketWhere.status.in)})
           GROUP BY b."eventDateId"`;
-  return new Map(totals.map(row => [row.eventDateId, row.seats]));
+  return new Map(totals.map(row => [row.eventDateId, row]));
 }
 
 export function getSeatCapacity(

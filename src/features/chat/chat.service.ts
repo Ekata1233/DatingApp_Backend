@@ -26,6 +26,7 @@ import { createMatchFromReplyService } from "../match/match.service";
 import console from "console";
 import { MessageType } from "@prisma/client";
 import { getMatchScoresForUsers } from "../match-score/match-score.service";
+import { validateMessagePermission } from "./message/message-permission.helper";
 import { prisma } from "../../prisma/prismaClient";
 
 export const chatService = {
@@ -372,6 +373,9 @@ export const chatService = {
       throw new Error("Conversation not found");
     }
 
+    const receiverId = await chatRepository.findOtherParticipant(data.conversationId, data.userId);
+    await validateMessagePermission(data.userId, receiverId, data);
+
     /**
      * Create message.
      */
@@ -485,16 +489,6 @@ export const chatService = {
     ];
 
     if (chatNotificationTypes.includes(data.messageType)) {
-      /**
-       * findOtherParticipant returns userId
-       * directly as string.
-       */
-      const receiverId = await chatRepository.findOtherParticipant(
-        data.conversationId,
-        data.userId,
-      );
-
-
       if (receiverId) {
         /**
          * Check whether receiver currently
@@ -763,6 +757,8 @@ export const chatService = {
         "This event has already ended. You cannot send invitations for past events.",
       );
     }
+
+    await validateMessagePermission(senderId, receiverId);
 
     // 3. Find existing conversation
     let conversation = await chatRepository.findConversationBetweenUsers(

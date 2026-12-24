@@ -4,6 +4,7 @@ import { MessageType, Prisma } from "@prisma/client";
 import { prisma } from "../../prisma/prismaClient";
 import { ConversationFilter, MessageFilterType } from "./chat.types";
 import { presenceService } from "./presence/presence.service";
+import { getSeatCapacity, getTicketTotalsByDate } from "../event-partner/events/event.details.helper";
 
 const formatEventSchedule = (date: {
   startDateTime: Date;
@@ -1561,13 +1562,40 @@ export const chatRepository = {
             id: true,
 
             eventDurationType: true,
+            businessDetails: {
+              select: {
+                legalName: true,
+                gstVerificationStatus: true,
+                registrationDocuments: {
+                  where: {
+                    documentType: { in: ["CIN", "LLPIN", "UDYAM"] },
+                    status: "VERIFIED",
+                  },
+                  select: { id: true },
+                  take: 1,
+                },
+              },
+            },
+            menCapacity: true,
+            womenCapacity: true,
+            totalCapacity: true,
+            priceType: true,
+            coupleCapacity: true,
+            coupleEntryPrice: true,
+            otherEntryPrice: true,
             title: true,
             category: { select: { label: true } },
             dates: {
               where: { status: { not: "CANCELLED" } },
               orderBy: [{ isPrimary: "desc" }, { startDateTime: "asc" }],
               take: 1,
-              select: { startDateTime: true, endDateTime: true, timezone: true },
+              select: {
+                id: true, startDateTime: true, endDateTime: true, timezone: true,
+                totalGuestCapacity: true,
+                ticketInventories: {
+                  select: { ticketType: true, totalCapacity: true, reservedQuantity: true, isActive: true },
+                },
+              },
             },
             venue: { select: { venueName: true, fullAddress: true, tags: true } },
 
@@ -1745,6 +1773,8 @@ export const chatRepository = {
     // FORMAT RESPONSE
     // =========================================================
 
+    const dateIds = messages.flatMap(message => message.event?.dates.map(date => date.id) ?? []);
+    const ticketTotals = await getTicketTotalsByDate([...new Set(dateIds)]);
     const formattedMessages = messages.map((message) => {
       // =======================================================
       // DATE PLAN
@@ -1773,12 +1803,35 @@ export const chatRepository = {
       let formattedEvent = null;
 
       if (message.event) {
-        const { bookings, category, dates, venue, photos, eventDurationType, ...eventData } = message.event;
+        const {
+          bookings, category, dates, venue, photos, eventDurationType, businessDetails,
+          totalCapacity, priceType, coupleCapacity, coupleEntryPrice, otherEntryPrice,
+          ...eventData
+        } = message.event;
         const date = dates[0];
         const schedule = date ? formatEventSchedule(date) : null;
+        const totals = date && ticketTotals.get(date.id);
+        const ticketsBooked = totals?.tickets ?? 0;
+        const menBooked = totals?.men ?? 0;
+        const womenBooked = totals?.women ?? 0;
+        const percentage = (count: number) =>
+          ticketsBooked ? Number(((count / ticketsBooked) * 100).toFixed(2)) : 0;
+        const capacity = date
+          ? getSeatCapacity(message.event, date, date.ticketInventories).totalCapacity
+          : 0;
 
         formattedEvent = {
           ...eventData,
+          legalName: businessDetails?.legalName ?? null,
+          isVerifiedOrganizer:
+            businessDetails?.gstVerificationStatus === "VERIFIED" ||
+            (businessDetails?.registrationDocuments.length ?? 0) > 0,
+          ticketsBooked,
+          spotsLeft: Math.max(capacity - (totals?.seats ?? 0), 0),
+          menBooked,
+          womenBooked,
+          menBookedPercentage: percentage(menBooked),
+          womenBookedPercentage: percentage(womenBooked),
           eventType: eventDurationType,
           city: null,
           eventTag: category?.label ?? null,

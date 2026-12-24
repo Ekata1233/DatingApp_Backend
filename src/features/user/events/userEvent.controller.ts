@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from "express";
 
 import { ZodError } from "zod";
+import { PendingEventPaymentError } from "../../payment/event-payment-window";
 
 import {
   calculateEventCheckoutSchema,
@@ -142,9 +143,7 @@ export const getUserEventByIdController = async (
   res: Response,
 ) => {
   try {
-    console.log(
-      "[USER EVENT DETAILS] Request received",
-    );
+   
 
     // ==================================================
     // STEP 1 - GET OPTIONAL AUTHENTICATED USER
@@ -170,11 +169,7 @@ export const getUserEventByIdController = async (
       req.params.eventId,
     );
 
-    console.log("[USER EVENT DETAILS] Request data:", {
-      eventId,
-      userId: authenticatedUserId,
-      isAuthenticated: !!authenticatedUserId,
-    });
+   
 
     // ==================================================
     // STEP 3 - FETCH EVENT DETAILS
@@ -415,6 +410,9 @@ export const calculateEventCheckoutController =
       });
 
     } catch (error: any) {
+      if (error instanceof PendingEventPaymentError) {
+        return res.status(409).json(error.response());
+      }
       console.error(
         "[EVENT CHECKOUT] Error:",
         error,

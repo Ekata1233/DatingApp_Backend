@@ -143,10 +143,10 @@ export const saveOrganizerIdentityDetailsController = async (
     if (action !== "SAVE" && action !== "CONTINUE") {
       throw new OrganizerOnboardingError(400, "Select SAVE or CONTINUE");
     }
-    const data = await saveOrganizerIdentityDetails(partner.id, businessId, fullName.trim(), designation, action);
+    const data = await saveOrganizerIdentityDetails(partner.id, businessId, fullName.trim(), designation);
     return res.status(200).json({
       success: true,
-      data: { ...data, ...getOrganizerStepProgress("VERIFY_ID") },
+      data: { ...data, ...getOrganizerStepProgress(data.onboardingStep) },
     });
   } catch (error) {
     if (error instanceof OrganizerOnboardingError) {

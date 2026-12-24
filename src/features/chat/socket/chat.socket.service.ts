@@ -179,7 +179,7 @@ if (payload.messageType === MessageType.GIFT) {
   };
 }
 
-    if (payload.messageType === MessageType.COMPLIMENT) {
+    const prepareCompliment = async (receiverId: string) => {
       const payloadMetadata =
         payload.metadata &&
           typeof payload.metadata === "object" &&
@@ -244,7 +244,7 @@ if (payload.messageType === MessageType.GIFT) {
        * So replace frontend ComplimentIdea.id
        * with created UserCompliment.id.
        */
-      metadata = {
+      return {
         ...payloadMetadata,
 
         // UUID
@@ -253,22 +253,16 @@ if (payload.messageType === MessageType.GIFT) {
         // Optional: keep original catalog ID if frontend needs it
         complimentIdeaId: complimentIdea.id,
       };
-    }
-    /**
-     * Save message to database.
-     * 
-     */
+    };
 
-    
     const message = await messageService.createMessage({
       userId,
-
       conversationId: payload.conversationId,
       content: payload.content,
       messageType: payload.messageType,
       mediaUrl: payload.mediaUrl,
-      metadata: metadata,
-    });
+      metadata,
+    }, payload.messageType === MessageType.COMPLIMENT ? prepareCompliment : undefined);
 
     const liveMessage = message.roseId || message.giftId
       ? {

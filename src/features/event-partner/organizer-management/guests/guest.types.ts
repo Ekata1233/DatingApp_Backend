@@ -26,6 +26,7 @@ export interface GetGuestListParams {
 
 export interface GuestListCounts {
   all: number;
+  bookedTickets: number;
   booked: number;
   checkedIn: number;
   notArrived: number;
@@ -38,6 +39,7 @@ export interface GuestListItem {
   userId: string | null;
   bookingId: string;
   bookingNumber: string;
+  cancellationReason: string | null;
   bookingTicketId: string | null;
   ticketId: string | null;
   ticketType: string | null;

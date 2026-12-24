@@ -1,4 +1,6 @@
 import cron from "node-cron";
+import { expireSubmittedReactivations } from "./event.reactivation.lifecycle";
+import { expireUnpaidEventBookings } from "../../payment/event-booking-expiry";
 
 import {
   expireEventsService,
@@ -6,6 +8,19 @@ import {
 
 let isRunning = false;
 let isStarted = false;
+let bookingExpiryRunning = false;
+
+const runBookingExpiryJob = async () => {
+  if (bookingExpiryRunning) return;
+  bookingExpiryRunning = true;
+  try {
+    await expireUnpaidEventBookings();
+  } catch (error) {
+    console.error("[BOOKING EXPIRY CRON]", error);
+  } finally {
+    bookingExpiryRunning = false;
+  }
+};
 
 // ======================================================
 // EXECUTE EVENT COMPLETION / EXPIRY JOB
@@ -24,6 +39,7 @@ const runEventExpiryJob = async () => {
 
   try {
     const result = await expireEventsService();
+    await expireSubmittedReactivations();
 
     if (
       result.completedDateCount > 0 ||
@@ -75,6 +91,10 @@ export const startEventExpiryCron = () => {
 
   isStarted = true;
 
+  cron.schedule("*/5 * * * *", () => runBookingExpiryJob(), {
+    timezone: "Asia/Kolkata",
+  });
+
   // Execute every minute
 
   cron.schedule(
@@ -96,5 +116,6 @@ export const startEventExpiryCron = () => {
   // Run immediately when server starts
   // to recover events missed during downtime.
 
+  void runBookingExpiryJob();
   void runEventExpiryJob();
 };

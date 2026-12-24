@@ -156,14 +156,11 @@ export const applyReferralReward = async (
   }
 
   if (await hasSignupReward(tx, currentUser.phone_number)) {
-    // Preserve package attribution without creating signup wallet entries.
-    await tx.userReferral.create({
-      data: { referrerId: referrer.id, referredUserId: userId },
-    });
+    // Reject only the referral so OTP registration can still complete.
     return {
-      success: true,
+      success: false,
       rewardApplied: false,
-      message: "Referral linked. Signup rewards were already claimed for this mobile number.",
+      message: "Signup rewards were already claimed for this mobile number.",
       data: null,
     };
   }

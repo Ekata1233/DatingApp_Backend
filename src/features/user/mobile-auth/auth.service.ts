@@ -6,7 +6,30 @@ import { generateReferralCode } from "../../../utils/referral";
 import { getNextStep } from "../../../utils/onboardingFlows";
 import { applyReferralReward, runReferralTransaction } from "../referral/referral.helper";
 import type { Prisma } from "@prisma/client";
+
+/* =========================================================
+   ACCOUNT BLOCKED ERROR
+========================================================= */
+
+export class AccountBlockedError extends Error {
+  readonly code = "ACCOUNT_BLOCKED";
+  readonly account_status = "BLOCKED";
+
+  constructor(
+    public readonly blocked_reason: string | null,
+    public readonly blocked_at: Date | null,
+    public readonly report_count: number,
+  ) {
+    super(
+      "Your account has been blocked due to a violation of our community guidelines.",
+    );
+
+    this.name = "AccountBlockedError";
+  }
+}
+
 const HARDCODED_OTP = process.env.HARDCODED_OTP?.trim();
+
 /* =========================================================
    CONFIG
 ========================================================= */
@@ -677,14 +700,26 @@ const handleVerifiedUser = async ({
     // EXISTING USER
     // =================================================
 
-    if (existingUser) {
-      isRegister = false;
+   if (existingUser) {
+  isRegister = false;
 
-      // ===============================================
-      // MARK PHONE VERIFIED
-      // ===============================================
+  // ===============================================
+  // CHECK BLOCKED ACCOUNT
+  // ===============================================
 
-      await tx.user.update({
+  if (existingUser.account_status === "BLOCKED") {
+    throw new AccountBlockedError(
+      existingUser.blocked_reason,
+      existingUser.blocked_at,
+      existingUser.report_count,
+    );
+  }
+
+  // ===============================================
+  // MARK PHONE VERIFIED
+  // ===============================================
+
+  await tx.user.update({
         where: {
           id: existingUser.id,
         },
@@ -1091,7 +1126,33 @@ const handleVerifiedUser = async ({
     WHERE id = ${result.id}::uuid
     FOR UPDATE
   `;
+// ===============================================
+// FINAL ACCOUNT STATUS CHECK
+// ===============================================
 
+const currentUser = await tx.user.findUnique({
+  where: {
+    id: result.id,
+  },
+  select: {
+    account_status: true,
+    blocked_reason: true,
+    blocked_at: true,
+    report_count: true,
+  },
+});
+
+if (!currentUser) {
+  throw new Error("User not found");
+}
+
+if (currentUser.account_status === "BLOCKED") {
+  throw new AccountBlockedError(
+    currentUser.blocked_reason,
+    currentUser.blocked_at,
+    currentUser.report_count,
+  );
+}
     // Deactivate all previous sessions.
     await tx.userSession.updateMany({
       where: {

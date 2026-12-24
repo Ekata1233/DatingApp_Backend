@@ -2,7 +2,7 @@ import { MessageType, Prisma } from "@prisma/client";
 import { AppError } from "../../rose/AppError";
 import { checkBlockedStatus, checkMatch } from "../../rose/rose.repository";
 import { prisma } from "../../../prisma/prismaClient";
-import { createBundleGift } from "../../gift/gift.helper";
+import { assertGiftReceiverAvailable, createBundleGift } from "../../gift/gift.helper";
 import { isUserViewingConversation } from "../chat.helper";
 import { createNotification } from "../../notification/notification.service";
 
@@ -509,13 +509,15 @@ export const sendSocketGiftMessage = async (data: SendSocketGiftInput) => {
     select: {
       id: true,
       full_name: true,
+      account_status: true,
       deleted_at: true,
     },
   });
 
-  if (!receiver || receiver.deleted_at) {
+  if (!receiver) {
     throw new AppError(404, "RECEIVER_NOT_FOUND");
   }
+  assertGiftReceiverAvailable(receiver);
 
   // ==========================================
   // CONVERT GIFT ID STRING TO NUMBER
