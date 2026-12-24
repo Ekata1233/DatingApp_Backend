@@ -90,6 +90,11 @@ export type Preferences = {
   }[];
   // VIP / VIP_ELITE filter
   ambitionIds?: number[];
+  likedMeFirst?: boolean;
+  trustScoreMin?: number;
+  trustScoreMax?: number;
+  salaryMin?: number;
+  salaryMax?: number;
   familyIncomeMin?: number;
   familyIncomeMax?: number;
   familyIncomeIds?: number[];
@@ -548,6 +553,41 @@ export const buildFilterQuery = (filters: Preferences) => {
           },
         },
       })),
+    ];
+  }
+
+  const { trustScoreMin, trustScoreMax } = filters;
+  if (trustScoreMin !== undefined || trustScoreMax !== undefined) {
+    userWhere.trust_score = {
+      ...(trustScoreMin !== undefined && { gte: trustScoreMin }),
+      ...(trustScoreMax !== undefined && { lte: trustScoreMax }),
+    };
+  }
+
+  // Match overlapping salary brackets, including open-ended ranges.
+  const { salaryMin, salaryMax } = filters;
+  if (salaryMin !== undefined || salaryMax !== undefined) {
+    const bounds = [];
+    if (salaryMax !== undefined) {
+      bounds.push({
+        OR: [{ minSalary: { lte: salaryMax } }, { minSalary: null }],
+      });
+    }
+    if (salaryMin !== undefined) {
+      bounds.push({
+        OR: [{ maxSalary: { gte: salaryMin } }, { maxSalary: null }],
+      });
+    }
+
+    userWhere.AND = [
+      ...(userWhere.AND || []),
+      {
+        eduWork: {
+          is: {
+            salaryRange: { is: { isActive: true, AND: bounds } },
+          },
+        },
+      },
     ];
   }
 
