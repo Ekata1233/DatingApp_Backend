@@ -1,3 +1,4 @@
+import partnerIncidentReports from "../features/admin/partner-incident-report/partner-incident-report.routes";
 
 import { Router } from "express";
 import interestRoutes from "../features/admin/onboarding/interestedIn/interestedIn.routes";
@@ -135,6 +136,7 @@ router.use("/admin", professionRoutes, employmentTypeRoutes, ExperienceRoutes, a
 
 
 router.use("/onboarding", professionRoutes, employmentTypeRoutes, ExperienceRoutes, intentionRoutes, interestRoutes, ambitionRoutes, salaryRangeRoutes, languageRoutes, promptRoutes, referEarnRoute, );
+router.use("/admin/partner-incident-reports", partnerIncidentReports);
 router.use("/user", waitlistRoutes, userRoutes,employementVerificationRoutes,incomeVerificationRoutes,purchaseHistoryRoutes)
 router.use("/legal", legalRoutes);
 router.use("/chat", conversationPromtRoutes);
