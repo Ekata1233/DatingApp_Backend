@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { Prisma, UserReportReason } from "@prisma/client";
+import { AccountStatus, Prisma, UserReportReason } from "@prisma/client";
 import { prisma } from "../../../prisma/prismaClient";
 import { CreateReportInput } from "./report.validation";
 import {
@@ -84,29 +84,50 @@ export async function getMyReportByIdService(userId: string, reportId: string) {
   return report;
 }
 
+const BLOCK_THRESHOLD = 7;
+
+async function blockForVerifiedReports(reportedId: string) {
+  // The deployed client must support reading blocked accounts before we write one.
+  if (!("BLOCKED" in AccountStatus)) {
+    console.error("[Reports] Cannot block account until AccountStatus supports BLOCKED");
+    return;
+  }
+
+  // Recheck the threshold at write time and preserve existing blocks and deletions.
+  await prisma.$executeRaw`
+    UPDATE "users"
+    SET "account_status" = 'BLOCKED', "blocked_at" = CURRENT_TIMESTAMP,
+        "blocked_reason" = ${`Automatically blocked after ${BLOCK_THRESHOLD} or more verified user reports.`},
+        "updated_at" = CURRENT_TIMESTAMP
+    WHERE "id" = ${reportedId}::uuid
+      AND "deleted_at" IS NULL AND "account_status" IN ('ACTIVE', 'PAUSED')
+      AND (SELECT COUNT(*) FROM "UserReport"
+           WHERE "reportedId" = ${reportedId}::uuid AND "status" = 'VERIFIED') >= ${BLOCK_THRESHOLD}`;
+}
+
 export async function getReceivedReportsService(reportedId: string, page: number, limit: number) {
   const modern = await hasReportFlag();
-  const where: Prisma.UserReportWhereInput = {
-    reportedId, status: modern ? { in: ["VERIFIED", "RESOLVED"] } : "RESOLVED",
-  };
-  // Count all statuses for this reported user across all pages.
+  const verifiedWhere = { reportedId, status: "VERIFIED" } as const;
+  // Reporter and reason summaries include all statuses.
   const reasonGroups = prisma.$queryRaw<{ reason: string; count: number }[]>`
     SELECT reason::text AS reason, COUNT(*)::int AS count
     FROM "UserReport"
     WHERE "reportedId" = ${reportedId}::uuid
     GROUP BY reason`;
-  const [rows, total, groups] = await prisma.$transaction([
+  const [rows, total, totalVerified, groups] = await prisma.$transaction([
     prisma.userReport.findMany({
-      where, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      where: verifiedWhere, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: (page - 1) * limit, take: limit,
       select: {
-        id: true, description: true, createdAt: true, reason: modern, alsoBlock: modern,
+        id: true, status: true, description: true, createdAt: true, reason: modern, alsoBlock: modern,
         reporter: { select: demographicFields },
       },
     }),
-    prisma.userReport.count({ where }),
+    prisma.userReport.count({ where: { reportedId } }),
+    prisma.userReport.count({ where: verifiedWhere }),
     reasonGroups,
-  ]);
+  ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  if (totalVerified >= BLOCK_THRESHOLD) await blockForVerifiedReports(reportedId);
   const reasonCounts: Record<UserReportReason, number> = {
     FINANCIAL_FRAUD: 0, FAKE_IDENTITY: 0, EMOTIONAL_FRAUD: 0, HARASSMENT: 0, SUSPICIOUS: 0,
   };
@@ -120,11 +141,22 @@ export async function getReceivedReportsService(reportedId: string, page: number
   }
   const details = await reportDetails(rows);
   return {
-    totalVerified: total, reasonCounts,
-    count: rows.length, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
-    data: rows.map(row => ({
-      reporter: demographics(row.reporter), reportedAt: row.createdAt, status: "VERIFIED",
-      reason: details(row).reason, description: row.description,
-    })),
+    // UserReport enforces one report per (reporterId, reportedId).
+    totalReporters: total,
+    totalVerified, tag: totalVerified < 5 ? "CLEAN" : "BE_CAREFUL", reasonCounts,
+    count: rows.length,
+    pagination: { page, limit, total: totalVerified, totalPages: Math.ceil(totalVerified / limit) },
+    data: rows.map(row => {
+      const reporter = demographics(row.reporter);
+      return {
+        reporter,
+        ...reporter,
+        status: row.status,
+        reason: details(row).reason,
+        description: row.description,
+        createdAt: row.createdAt,
+        reportedAt: row.createdAt,
+      };
+    }),
   };
 }

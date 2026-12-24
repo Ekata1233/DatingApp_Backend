@@ -24,6 +24,7 @@ export async function getMyReportByIdController(req: Request, res: Response) {
 export async function receivedReports(req: Request, res: Response) {
   const reportedId = reportIdSchema.parse(req.params.userId).toLowerCase();
   const { page, limit } = receivedQuery.parse(req.query);
+  res.set("Cache-Control", "private, no-store");
   const result = await getReceivedReportsService(reportedId, page, limit);
   res.json({ success: true, ...result });
 }

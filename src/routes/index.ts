@@ -270,6 +270,7 @@ import orgnizerPanVerificationRoutes from "../features/event-partner/verificatio
 import orgnizerGSTVerificationRoutes from "../features/event-partner/verification/orgnizer/gst/gst-verification.routes"
 import eventCategoryRoutes from "../features/event-partner/event-category/event-category.routes"
 import eventsRoutes from "../features/event-partner/events/event.routes"
+import incidentReportRoutes from "../features/event-partner/user-report/user-report.routes"
 import eventChatRoutes from "../features/event-partner/chat/eventChat.routes"
 import partnerEventReviewRoutes from "../features/event-partner/events/review/event-review.routes"
 import organizerAccountRoutes from "../features/event-partner/organizer-management/account/account.routes";
@@ -328,6 +329,7 @@ router.use("/event/hosts/onboarding", scopedHostOnboardingRoutes);
 router.use("/event-partner", orgnizerPanVerificationRoutes , orgnizerGSTVerificationRoutes)
 
 router.use("/event-partner/host-management", hostEventRoutes, profileSummaryRoutes, hostProfileRoutes)
+router.use("/event-partner", incidentReportRoutes)
 router.use("/event-partner",eventCategoryRoutes,eventsRoutes,partnerEventReviewRoutes,agreementRoutes)
 router.use("/event-partner",calculateRevenueRoutes)
 
