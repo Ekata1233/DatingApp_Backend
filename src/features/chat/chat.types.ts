@@ -84,6 +84,7 @@ export type MessageFilterType =
   isOnline: boolean;
   lastSeenAt: Date | null;
   isBlocked: boolean;
+  isMatched: boolean;
   matchScore: number | null;
   profileImage: string | null;
 }

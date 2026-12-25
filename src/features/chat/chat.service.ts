@@ -20,6 +20,7 @@ import { createNotification } from "../notification/notification.service";
 import { presenceService } from "./presence/presence.service";
 import {
   findConversationMatchState,
+  matchRepository,
   markConversationMatched,
 } from "../match/match.repository";
 import { createMatchFromReplyService } from "../match/match.service";
@@ -836,7 +837,10 @@ export const chatService = {
     /**
      * Get real-time presence from Redis
      */
-    const presence = await presenceService.getPresence(result.targetUserId);
+    const [presence, activeMatch] = await Promise.all([
+      presenceService.getPresence(result.targetUserId),
+      matchRepository.findActiveMatch(currentUserId, result.targetUserId),
+    ]);
 
     /**
      * Calculate age
@@ -887,6 +891,7 @@ export const chatService = {
         lastSeenAt: presence.lastSeenAt,
 
         isBlocked: result.isBlocked,
+        isMatched: activeMatch !== null,
 
         matchScore,
 
