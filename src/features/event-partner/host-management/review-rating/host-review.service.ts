@@ -21,9 +21,19 @@ export const createHostReviewService = async (
     throw new HostReviewError(403, "You can review the host after the event ends");
   }
 
-  const hostId = input.hostId ?? event.hostId;
-  if (!hostId || (hostId !== event.hostId && !event.hosts.some(host => host.hostId === hostId))) {
-    throw new HostReviewError(400, "Select a host assigned to this event");
+  const assigned = new Set(event.hosts.map(host => host.hostId));
+  if (event.hostId) assigned.add(event.hostId);
+  if (!assigned.size) {
+    throw new HostReviewError(400, "No eligible host is assigned to this booking's event");
+  }
+
+  const hostId = input.hostId?.toLowerCase() ?? event.hostId ??
+    (assigned.size === 1 ? event.hosts[0].hostId : undefined);
+  if (!hostId) {
+    throw new HostReviewError(400, "Multiple hosts are assigned to this event. Provide hostId");
+  }
+  if (!assigned.has(hostId)) {
+    throw new HostReviewError(400, "The supplied hostId is not assigned to this booking's event");
   }
 
   const review = await insertHostReview(booking, hostId, input);
