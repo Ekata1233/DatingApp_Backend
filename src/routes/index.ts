@@ -272,6 +272,7 @@ import orgnizerPanVerificationRoutes from "../features/event-partner/verificatio
 import orgnizerGSTVerificationRoutes from "../features/event-partner/verification/orgnizer/gst/gst-verification.routes"
 import eventCategoryRoutes from "../features/event-partner/event-category/event-category.routes"
 import eventsRoutes from "../features/event-partner/events/event.routes"
+import guestMessageRoutes from "../features/event-partner/guest-messages/guest-messages.routes"
 import incidentReportRoutes from "../features/event-partner/user-report/user-report.routes"
 import eventChatRoutes from "../features/event-partner/chat/eventChat.routes"
 import partnerEventReviewRoutes from "../features/event-partner/events/review/event-review.routes"
@@ -292,6 +293,7 @@ import userEventRoutes from "../features/user/events/userEvent.routes"
 import userEventReviewRoutes from "../features/user/events/reviews/user-event-review.routes"
 import myTicketsRoutes from "../features/user/events/my-tickets/my-tickets.routes"
 import eventLikeRoutes from "../features/user/events/likes/event-like.routes"
+import { hostReviewRoutes, userHostReviewRoutes } from "../features/event-partner/host-management/review-rating/host-review.routes"
 import hostEventRoutes from "../features/event-partner/host-management/host-events/host-event.routes"
 import payoutRoutes from "../features/event-partner/events/payout/eventPayout.routes"
 import organizerPayoutRoutes from "../features/event-partner/organizer-management/payouts/payout.routes"
@@ -330,8 +332,8 @@ router.use("/event/hosts", hostOnboardingRoutes)
 router.use("/event/hosts/onboarding", scopedHostOnboardingRoutes);
 router.use("/event-partner", orgnizerPanVerificationRoutes , orgnizerGSTVerificationRoutes)
 
-router.use("/event-partner/host-management", hostEventRoutes, profileSummaryRoutes, hostProfileRoutes)
-router.use("/event-partner", incidentReportRoutes)
+router.use("/event-partner/host-management", hostReviewRoutes, hostEventRoutes, profileSummaryRoutes, hostProfileRoutes)
+router.use("/event-partner", incidentReportRoutes, guestMessageRoutes)
 router.use("/event-partner",eventCategoryRoutes,eventsRoutes,partnerEventReviewRoutes,agreementRoutes)
 router.use("/event-partner",calculateRevenueRoutes)
 
@@ -341,7 +343,7 @@ router.use("/admin/",adminEventRoutes,adminEventReactivationRoutes,adminEventRep
 router.use("/event-partner/organizer-management/", invoicesRoutes, guestRoutes, payoutRoutes, checkInRoutes, organizerPayoutRoutes, organizerProfileSummaryRoutes, organizerNotificationRoutes, organizerAttentionRoutes, organizerReviewRoutes)
 router.use("/event-partner/host-management", createHostRoutes)
 
-router.use("/users/", myTicketsRoutes, eventLikeRoutes, userEventReviewRoutes, eventCheckoutRoute,userEventRoutes)
+router.use("/users/", userHostReviewRoutes, myTicketsRoutes, eventLikeRoutes, userEventReviewRoutes, eventCheckoutRoute,userEventRoutes)
 
 
 router.use("/users-event/",userEventRoutes , organizerProfileRoutes)

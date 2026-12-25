@@ -5,10 +5,12 @@ export const canSendPushNotification = async ({
   senderId,
   receiverId,
   type,
+  onSkipped,
 }: {
   senderId: string | null;
   receiverId: string;
   type: NotificationType;
+  onSkipped?: (reason: string) => void;
 }) => {
   // ==========================================
   // 1. GLOBAL NOTIFICATION SETTINGS
@@ -25,6 +27,7 @@ export const canSendPushNotification = async ({
   if (setting) {
     // Master switch OFF
     if (!setting.isEnabled) {
+      onSkipped?.("notifications_disabled");
       return false;
     }
 
@@ -33,6 +36,7 @@ export const canSendPushNotification = async ({
       setting.mutedUntil &&
       setting.mutedUntil > new Date()
     ) {
+      onSkipped?.("temporarily_muted");
       return false;
     }
 
@@ -65,6 +69,7 @@ export const canSendPushNotification = async ({
       case NotificationType.EVENT_RESPONSE:
       case NotificationType.EVENT_PUBLISHED:
         if (!setting.eventsEnabled) {
+          onSkipped?.("event_notifications_disabled");
           return false;
         }
         break;

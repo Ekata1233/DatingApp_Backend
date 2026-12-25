@@ -8,6 +8,7 @@ import {
 import { prisma } from "../../../../prisma/prismaClient";
 import {
   EventReviewInput,
+  MyOrganizerReviewsQuery,
   OrganizerReviewInput,
   ReviewBooking,
   UserEventReviewError,
@@ -153,3 +154,34 @@ async function notifyReview(
     },
   });
 }
+
+export const getMyOrganizerReviews = async (
+  userId: string,
+  { businessId, eventId, eventDateId, page, limit }: MyOrganizerReviewsQuery,
+) => {
+  const where: Prisma.BusinessReviewWhereInput = {
+    userId, businessId, eventId, eventDateId,
+    status: "PUBLISHED",
+    isDeleted: false,
+    deletedAt: null,
+  };
+
+  const [total, items] = await prisma.$transaction([
+    prisma.businessReview.count({ where }),
+    prisma.businessReview.findMany({
+      where,
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: (page - 1) * limit,
+      take: limit,
+      select: {
+        id: true, businessId: true, eventId: true, eventDateId: true, bookingId: true,
+        rating: true, comment: true, photos: true, isAnonymous: true, isVerifiedGuest: true,
+        reply: true, repliedAt: true, createdAt: true,
+        business: { select: { brandName: true, tradeName: true, logoUrl: true } },
+        event: { select: { title: true } },
+      },
+    }),
+  ]);
+
+  return { items, total, page, limit, hasMore: page * limit < total };
+};
