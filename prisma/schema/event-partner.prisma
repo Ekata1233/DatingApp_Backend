@@ -364,6 +364,9 @@ model Host {
   primaryHostedEvents       Event[]                      @relation("EventPrimaryHost")
   replacedAssignments       EventHost[]                  @relation("EventHostReplacement")
   activityLogs              HostActivityLog[]
+  averageRating             Decimal                      @default(0) @db.Decimal(3, 2)
+  totalReviews              Int                          @default(0)
+  reviews                   HostReview[]
 
   @@unique([businessId, phoneNumber])
   @@unique([businessId, partnerId])
@@ -508,6 +511,56 @@ model PartnerReview {
   @@index([reviewedByAdminId])
   @@index([interviewStatus, interviewScheduledAt])
   @@map("partner_reviews")
+}
+
+model HostReview {
+  id          String @id @default(uuid()) @db.Uuid
+  hostId      String @db.Uuid
+  userId      String @db.Uuid
+  eventId     String @db.Uuid
+  eventDateId String @db.Uuid
+  bookingId   String @db.Uuid
+
+  // Rating & Review
+  rating          Int
+  comment         String? @db.Text
+  isVerifiedGuest Boolean @default(false)
+  isAnonymous     Boolean @default(false)
+
+  // Host Reply
+  reply     String?   @db.Text
+  repliedAt DateTime?
+
+  // Status
+  status HostReviewStatus @default(PUBLISHED)
+
+  // Soft Delete
+  isDeleted Boolean   @default(false)
+  deletedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  host      Host         @relation(fields: [hostId], references: [id])
+  user      User         @relation(fields: [userId], references: [id])
+  event     Event        @relation(fields: [eventId], references: [id])
+  eventDate EventDate    @relation(fields: [eventDateId], references: [id])
+  booking   EventBooking @relation(fields: [bookingId], references: [id])
+
+  @@unique([hostId, userId, eventDateId])
+  @@index([hostId, status, isDeleted])
+  @@index([userId])
+  @@index([eventId])
+  @@index([eventDateId])
+  @@index([bookingId])
+  @@map("host_reviews")
+}
+
+enum HostReviewStatus {
+  PUBLISHED
+  HIDDEN
+  REJECTED
 }
 
 model EventHost {

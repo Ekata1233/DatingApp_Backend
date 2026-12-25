@@ -133,6 +133,7 @@ model Event {
   likes           EventLike[]
   reports         EventReport[]
   incidentReports EventIncidentReport[]
+  hostReviews     HostReview[]
   organizerVenue  OrganizerVenue?       @relation(fields: [organizerVenueId], references: [id], onDelete: Restrict)
 
   // Ratings Summary
@@ -213,6 +214,7 @@ model EventDate {
   reports             EventReport[]
   organizerAttentions OrganizerAttention[]
   incidentReports     EventIncidentReport[]
+  hostReviews         HostReview[]
   reactivation        EventReactivation?      @relation(fields: [reactivationId], references: [id], onDelete: Restrict)
 
   createdAt   DateTime  @default(now())
@@ -604,6 +606,7 @@ model EventBooking {
   histories            EventBookingHistory[]
   businessReviews      BusinessReview[]
   reports              EventReport[]
+  hostReviews          HostReview[]
   waitlist             EventWaitlist?
 
   @@index([userId])
