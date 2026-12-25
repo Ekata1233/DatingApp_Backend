@@ -1759,7 +1759,7 @@ export const chatRepository = {
               },
 
               select: {
-                id: true,
+                status: true,
               },
 
               take: 1,
@@ -1791,7 +1791,12 @@ export const chatRepository = {
 
         formattedDatePlan = {
           ...datePlanData,
-
+          status:
+            requests[0]?.status === "APPROVED"
+              ? "APPROVED"
+              : datePlanData.status === "BOOKED" && datePlanData.userId !== userId
+                ? "REQUEST_CLOSED"
+                : datePlanData.status,
           is_already_requested,
         };
       }

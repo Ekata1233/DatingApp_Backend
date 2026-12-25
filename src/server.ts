@@ -42,6 +42,7 @@ import http from "http";
 import { initializeSocket } from "./config/socket";
 import { startBoostExpiryJob } from "./jobs/boostExpiry.job";
 import { startWeeklyPackageRenewalCron } from "./features/package/package-renew/weekly-package-renewal.cron";
+import { startPendingPackageCron } from "./features/package/package-renew/pending-package.cron";
 import { startActivityCron } from "./features/user/activity/activity.cron";
 import { startEventExpiryCron } from "./features/event-partner/events/event.expiry.cron";
 
@@ -65,6 +66,7 @@ const startServer = async () => {
     initializeSocket(server);
     startBoostExpiryJob();
     startWeeklyPackageRenewalCron();
+    startPendingPackageCron();
     startActivityCron();
     startEventExpiryCron();
 

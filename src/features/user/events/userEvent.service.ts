@@ -460,8 +460,9 @@ const { events, total } =
     }
   }
 
-  const [{ bookedSeats, inventories }, userLikedEvents] = await Promise.all([
+  const [{ bookedSeats, inventories }, retryDates, userLikedEvents] = await Promise.all([
     findEventSeatData(dateIds, fallbackIds),
+    getRetryPaymentDates(userId, dateIds, now),
     userId && eventIds.length > 0
       ? prisma.eventLike.findMany({
           where: {
@@ -521,6 +522,7 @@ const { events, total } =
       eventId: event.id,
 
       bookingSummary: {
+        canRetryPayment: !!eventDate && retryDates.has(eventDate.id),
         totalCapacity,
         totalRemainingSeats: Math.max(totalCapacity - totalBookedSeats, 0),
       },
@@ -1452,6 +1454,7 @@ if (debugEvent) {
   const [
     host,
     bookingSummary,
+    retryDates,
     ratingAndReviews,
     relatedEvents,
   ] = await Promise.all([
@@ -1471,6 +1474,8 @@ if (debugEvent) {
           eventDate.id,
         )
       : Promise.resolve(null),
+
+    getRetryPaymentDates(userId, eventDate ? [eventDate.id] : [], now),
 
     // ================================================
     // EVENT RATING AND REVIEWS
@@ -1752,7 +1757,10 @@ const whosJoining = eventDate
     // NEW - BOOKING SUMMARY
     // ================================================
 
-    bookingSummary,
+    bookingSummary: bookingSummary && {
+      ...bookingSummary,
+      canRetryPayment: !!eventDate && retryDates.has(eventDate.id),
+    },
 
     // ================================================
     // NEW - WHO'S JOINING
@@ -2766,3 +2774,49 @@ export const calculateEventCheckout = async (
     },
   );
 };
+
+async function getRetryPaymentDates(userId: string | null, dateIds: string[], now: Date) {
+  const dates = new Set<string>();
+  if (!userId || !dateIds.length) return dates;
+
+  const bookings = await prisma.eventBooking.findMany({
+    where: {
+      userId, eventDateId: { in: dateIds },
+      status: { in: ["PENDING", "PAYMENT_PENDING"] },
+      paymentStatus: { in: ["UNPAID", "PROCESSING"] },
+      cancelledAt: null, expiredAt: null,
+      createdAt: { gt: new Date(now.getTime() - eventPaymentWindowMs) },
+      OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      event: { status: "PUBLISHED", isDeleted: false, deletedAt: null },
+      eventDate: {
+        status: "SCHEDULED", isBookingEnabled: true, startDateTime: { gt: now },
+        AND: [
+          { OR: [{ bookingOpensAt: null }, { bookingOpensAt: { lte: now } }] },
+          { OR: [{ bookingClosesAt: null }, { bookingClosesAt: { gt: now } }] },
+          { OR: [{ reactivationId: null }, { reactivation: { status: "PUBLISHED" } }] },
+        ],
+      },
+    },
+    select: { id: true, eventDateId: true, paymentId: true, totalAmount: true },
+  });
+  if (!bookings.length) return dates;
+
+  // Match resume's linked payment, or the newest attempt for legacy bookings.
+  const byId = new Map(bookings.map(booking => [booking.id, booking]));
+  const payments = await prisma.payment.findMany({
+    where: { userId, purpose: "EVENT_BOOKING", referenceId: { in: [...byId.keys()] } },
+    orderBy: { created_at: "desc" },
+    select: { id: true, referenceId: true, status: true, payment_id: true, amount: true },
+  });
+  for (const payment of payments) {
+    if (!payment.referenceId) continue;
+    const booking = byId.get(payment.referenceId);
+    if (!booking || (booking.paymentId && booking.paymentId !== payment.id)) continue;
+    byId.delete(booking.id);
+    if (payment.status === "PENDING" && payment.payment_id?.startsWith("order_") &&
+        payment.amount.gt(0) && payment.amount.equals(booking.totalAmount)) {
+      dates.add(booking.eventDateId);
+    }
+  }
+  return dates;
+}

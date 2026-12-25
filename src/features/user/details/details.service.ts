@@ -432,7 +432,7 @@ export const getProfileSummaryService = async (userId: string) => {
   const membership = membershipPackage
     ? {
         id: membershipPackage.id,
-        name: membershipPackage.name,
+        name: isActive ? membershipPackage.name : "Free",
         status: isActive ? "ACTIVE" : "EXPIRED",
         isActive: isActive,
         startDate: latestMembership?.startDate ?? null,
