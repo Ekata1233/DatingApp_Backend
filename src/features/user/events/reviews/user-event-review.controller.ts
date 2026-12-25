@@ -1,10 +1,11 @@
 import { Prisma } from "@prisma/client";
-import type { Request, Response } from "express";
+import type { NextFunction, Request, Response } from "express";
 import type { ZodType } from "zod";
-import { createEventReview, createOrganizerReview } from "./user-event-review.service";
+import { createEventReview, createOrganizerReview, getMyOrganizerReviews } from "./user-event-review.service";
 import { ReviewBooking, UserEventReviewError } from "./user-event-review.types";
 import {
   eventReviewBodySchema,
+  myOrganizerReviewsQuerySchema,
   organizerReviewBodySchema,
   reviewBookingParamsSchema,
 } from "./user-event-review.validation";
@@ -57,3 +58,26 @@ export const createOrganizerReviewController = submitReview(
   organizerReviewBodySchema,
   createOrganizerReview,
 );
+
+export const getMyOrganizerReviewsController = async (
+  req: Request & { user?: { id: string } },
+  res: Response,
+  next: NextFunction,
+) => {
+  const userId = req.user?.id;
+  if (!userId) {
+    return res.status(401).json({ success: false, message: "Authentication required" });
+  }
+
+  const query = myOrganizerReviewsQuerySchema.safeParse(req.query);
+  if (!query.success) {
+    return res.status(400).json({ success: false, errors: query.error.issues });
+  }
+
+  try {
+    const data = await getMyOrganizerReviews(userId, query.data);
+    return res.set("Cache-Control", "no-store").json({ success: true, data });
+  } catch (error) {
+    return next(error);
+  }
+};

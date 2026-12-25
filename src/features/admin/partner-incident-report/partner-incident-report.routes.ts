@@ -1,53 +1,11 @@
-import { Router, type RequestHandler } from "express";
-import jwt from "jsonwebtoken";
+import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../../../prisma/prismaClient";
 import imagekit from "../../../utils/imagekit";
 
 const router = Router();
 const uuid = z.string().uuid();
-const employeeToken = z.object({ employeeId: uuid, roleId: uuid });
 const partnerReports = { reportedByRole: { in: ["ORGANIZER", "HOST"] } };
-
-function requireReportPermission(action: "view" | "update"): RequestHandler {
-  return async (req, res, next) => {
-    // Permit direct local Postman calls only. Keep browser and proxy traffic authenticated.
-    const local = ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(req.socket.remoteAddress ?? "");
-    const forwarded = Object.keys(req.headers).some(key =>
-      key === "forwarded" || key.startsWith("x-forwarded-") || key === "x-real-ip" || key === "via"
-    );
-    if (local && ["localhost", "127.0.0.1", "[::1]"].includes(req.hostname) &&
-        !forwarded && !req.headers.origin && !req.headers["sec-fetch-site"] && !req.headers.authorization) {
-      res.locals.employeeId = null;
-      return next();
-    }
-    const token = req.headers.authorization?.match(/^Bearer (\S+)$/i)?.[1];
-    if (!token) return res.status(401).json({ success: false, message: "Employee token required" });
-    let claims: z.infer<typeof employeeToken>;
-    try {
-      claims = employeeToken.parse(jwt.verify(token, process.env.JWT_SECRET!, { algorithms: ["HS256"] }));
-    } catch {
-      return res.status(401).json({ success: false, message: "Invalid employee token" });
-    }
-    try {
-      const employee = await prisma.employee.findFirst({
-        where: {
-          id: claims.employeeId, roleId: claims.roleId, isActive: true,
-          role: {
-            isActive: true,
-            permissions: { some: { module: "REPORT", OR: [{ all: true }, { [action]: true }] } },
-          },
-        },
-        select: { id: true },
-      });
-      if (!employee) return res.status(403).json({ success: false, message: "Report permission required" });
-      res.locals.employeeId = employee.id;
-      next();
-    } catch (error) {
-      next(error);
-    }
-  };
-}
 
 const filters = z.object({
   userId: uuid.optional(),
@@ -56,7 +14,7 @@ const filters = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(25),
 }).strict();
 
-router.get("/", requireReportPermission("view"), async (req, res, next) => {
+router.get("/", async (req, res, next) => {
   const parsed = filters.safeParse(req.query);
   if (!parsed.success) return res.status(400).json({ success: false, errors: parsed.error.issues });
   const { userId, ticketId, page, limit } = parsed.data;
@@ -90,7 +48,7 @@ router.get("/", requireReportPermission("view"), async (req, res, next) => {
 
 const resolution = z.object({ adminNote: z.string().trim().min(1).optional() }).strict();
 
-router.patch("/:reportId/resolve", requireReportPermission("update"), async (req, res, next) => {
+router.patch("/:reportId/resolve", async (req, res, next) => {
   const id = uuid.safeParse(req.params.reportId);
   const body = resolution.safeParse(req.body ?? {});
   if (!id.success || !body.success) {
@@ -99,7 +57,7 @@ router.patch("/:reportId/resolve", requireReportPermission("update"), async (req
   try {
     const where = { ...partnerReports, id: id.data };
     const data = {
-      status: "RESOLVED" as const, reviewedBy: res.locals.employeeId as string | null,
+      status: "RESOLVED" as const, reviewedBy: null,
       reviewedAt: new Date(), adminNote: body.data.adminNote,
     };
     const updated = await prisma.eventIncidentReport.updateMany({

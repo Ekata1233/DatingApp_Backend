@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type {
   eventReviewBodySchema,
+  myOrganizerReviewsQuerySchema,
   organizerReviewBodySchema,
 } from "./user-event-review.validation";
 
@@ -21,3 +22,5 @@ export class UserEventReviewError extends Error {
     this.name = "UserEventReviewError";
   }
 }
+
+export type MyOrganizerReviewsQuery = z.infer<typeof myOrganizerReviewsQuerySchema>;

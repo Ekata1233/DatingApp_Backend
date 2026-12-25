@@ -7,6 +7,15 @@ const eventSelect = {
   id: true,
   title: true,
   eventDurationType: true,
+  businessDetails: {
+    select: {
+      id: true,
+      brandName: true,
+      logoUrl: true,
+      partner: { select: { id: true, fullName: true, profilePhoto: true } },
+    },
+  },
+  host: { select: { id: true, fullName: true, photoUrl: true } },
   category: { select: { id: true, label: true, value: true, icon: true } },
   photos: {
     where: { photoType: "EVENT" },
@@ -153,6 +162,15 @@ function eventCard(
     imageUrl: event.photos[0]?.photoUrl ?? null,
     category: event.category,
     eventDurationType: event.eventDurationType,
+    eventPartner: event.businessDetails
+      ? {
+          ...event.businessDetails.partner,
+          businessId: event.businessDetails.id,
+          brandName: event.businessDetails.brandName,
+          logoUrl: event.businessDetails.logoUrl,
+        }
+      : null,
+    host: event.host ?? null,
     startDateTime: date.startDateTime,
     endDateTime: date.endDateTime,
     timezone: date.timezone,
