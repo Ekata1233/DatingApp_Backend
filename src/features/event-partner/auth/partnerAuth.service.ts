@@ -45,7 +45,6 @@ interface Msg91Response {
 // ======================================================
 // HARDCODED OTP CONFIGURATION - DISABLED
 // ======================================================
-/*
 const isValidHardcodedOtp = (otp: string): boolean => {
   return (
     process.env.NODE_ENV === "development" &&
@@ -54,7 +53,7 @@ const isValidHardcodedOtp = (otp: string): boolean => {
     otp === process.env.HARDCODED_OTP
   );
 };
-*/
+
 // ======================================================
 // VALIDATE PARTNER TYPE
 // ======================================================
@@ -418,13 +417,13 @@ export const verifyPartnerOtp = async ({
   // ============================================
   // HARDCODED OTP VERIFICATION - DISABLED
   // ============================================
-  /*
-  if (isValidHardcodedOtp(enteredOtp)) {
-    console.log("Development OTP verified");
-  } else {
-    throw new Error("Invalid OTP");
-  }
-  */
+
+  // if (isValidHardcodedOtp(enteredOtp)) {
+  //   console.log("Development OTP verified");
+  // } else {
+  //   throw new Error("Invalid OTP");
+  // }
+  
   // ============================================
   // MSG91 VERIFICATION - ENABLED
   // ============================================
