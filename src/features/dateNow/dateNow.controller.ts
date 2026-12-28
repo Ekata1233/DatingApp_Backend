@@ -235,13 +235,10 @@ export const approveDatePlanRequestController = async (
 
     const io = getIO();
 
-    // Requested user receives
-    // DATE_CONFIRMED instantly
-    io.to(`user:${result.receiverId}`).emit("message:receive", result.message);
-
-    // Optional:
-    // update sender's other devices too
-    io.to(`user:${result.senderId}`).emit("message:receive", result.message);
+    for (const { receiverId, message } of result.updates) {
+      io.to(`user:${receiverId}`).emit("message:update", message);
+      io.to(`user:${result.senderId}`).emit("message:update", message);
+    }
 
     return res.status(200).json({
       success: true,

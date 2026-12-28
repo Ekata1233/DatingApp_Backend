@@ -17,6 +17,7 @@ export const createNotification = async ({
   message,
   data,
   skipPush = false,
+  guestTracking,
 }: CreateNotificationParams) => {
   if (senderId == null && type !== NotificationType.EVENT_PUBLISHED) {
     throw new Error("A sender is required for this notification type");
@@ -41,6 +42,7 @@ export const createNotification = async ({
 
   // 🔥 REAL-TIME EMIT
   if (guest) {
+    if (guestTracking) guestTracking.notificationId = notification.id;
     console.info("[Guest notification] Saved", { ...guest, notificationId: notification.id });
   }
   const io = getIO();
@@ -94,12 +96,15 @@ export const createNotification = async ({
       data,
     });
     if (guest) {
+      if (guestTracking) guestTracking.pushStatus = messageId ? "ACCEPTED" : "SKIPPED";
       if (messageId) {
         console.info("[Guest notification] FCM accepted", { ...guest, messageId });
       } else {
         console.warn("[Guest notification] Push skipped", { ...guest, reason: "missing_device_token" });
       }
     }
+  } else if (guest && guestTracking) {
+    guestTracking.pushStatus = "SKIPPED";
   } else if (!guest) {
     console.log(
       `Push notification skipped for receiver: ${receiverId}`,

@@ -6,6 +6,7 @@ import {
   relationshipTagService,
 } from "./relationshipTag.service";
 import { getIO } from "../../config/socket";
+import { AppError } from "../rose/AppError";
 import { relationshipTagSchema } from "./relationshipTag.validation";
 
 export const relationshipTagController = {
@@ -73,6 +74,13 @@ export const relationshipTagController = {
         data: result.proposal,
       });
     } catch (error: any) {
+      if (error instanceof AppError) {
+        return res.status(error.statusCode).json({
+          success: false,
+          message: error.message,
+        });
+      }
+
       console.error("CREATE PROPOSAL ERROR:", {
         message: error?.message,
         code: error?.code,

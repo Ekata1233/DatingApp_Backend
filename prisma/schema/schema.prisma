@@ -140,6 +140,7 @@ model User {
   intention                        IntentionOption?                @relation(fields: [intentionId], references: [id])
   incidentReports                  EventIncidentReport[]           @relation("GuestIncidentReports")
   waitlist                         Waitlist?
+  hostReviews                      HostReview[]
 
   @@index([phone_number])
   @@index([google_id])
