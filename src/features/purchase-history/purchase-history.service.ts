@@ -8,6 +8,14 @@ import {
 
 import { prisma } from "../../prisma/prismaClient";
 import { enrichPurchaseHistory } from "./purchase-history.details";
+import { findMembershipHistory } from "../package/membership/membership.repository";
+
+const packageBenefitCodes = {
+  ROSE: ["ROSES", "WEEKLY_ROSES"],
+  COMPLIMENT: ["WEEKLY_COMPLIMENTS"],
+  BOOST: ["WEEKLY_BOOSTS"],
+  DATE_PLAN: ["WEEKLY_DATE_PLANS"],
+};
 
 export type PurchaseHistoryType =
   | "ALL"
@@ -423,6 +431,48 @@ export const getPurchaseHistoryService = async ({
           },
         });
       }
+    }
+  }
+
+  // A package allowance is included once per membership, without a separate charge.
+  if (paymentMethod === "ALL" && type !== "ALL" && type !== "PACKAGE") {
+    const memberships = await findMembershipHistory(userId);
+    for (const membership of memberships) {
+      if (membership.status !== "ACTIVE" && membership.status !== "EXPIRED") continue;
+      const { payment } = membership;
+      if (payment && payment.status !== PaymentStatus.COMPLETED) continue;
+
+      const plan = membership.currentPackage ?? membership.package;
+      const benefit = plan.limits.find(({ feature }) =>
+        packageBenefitCodes[type].includes(feature.code),
+      );
+      if (!benefit?.limit || benefit.limit < 0) continue;
+
+      items.push({
+        id: membership.id,
+        type,
+        title: `${benefit.feature.title} included in ${plan.name}`,
+        quantity: benefit.limit,
+        amount: "0",
+        currency: payment?.currency ?? "INR",
+        paymentMethod: "PACKAGE",
+        gateway: null,
+        gatewayPaymentMethod: null,
+        paymentId: null,
+        walletTransactionId: null,
+        status: "COMPLETED",
+        purchasedAt: payment?.paidAt ?? payment?.created_at ?? membership.createdAt,
+        details: {
+          userPackageId: membership.id,
+          packageId: plan.id,
+          packageName: plan.name,
+          subscriptionStatus: membership.status,
+          featureCode: benefit.feature.code,
+          resetPeriod: benefit.resetPeriod,
+          startDate: membership.startDate,
+          endDate: membership.endDate,
+        },
+      });
     }
   }
 
