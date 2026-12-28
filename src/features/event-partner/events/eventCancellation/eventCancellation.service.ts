@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   Prisma,
   EventBookingStatus,
@@ -1179,6 +1180,15 @@ const refund = calculateBookingRefund(
 // 3. GET REFUND STATUS
 // ======================================================
 
+const getRefundDisplayId = (bookingId: string) => {
+  const digest = createHash("sha256").update(bookingId).digest();
+  const code = (digest.readUIntBE(0, 6) % 36 ** 8)
+    .toString(36)
+    .toUpperCase()
+    .padStart(8, "0");
+  return `REF_${code}`;
+};
+
 export const getEventRefundStatusService = async ({
   userId,
   bookingId,
@@ -1291,6 +1301,8 @@ export const getEventRefundStatusService = async ({
         booking.refundProcessedAt,
 
       refundedAt: booking.refundedAt,
+
+      refId: getRefundDisplayId(booking.id),
 
       referenceId:
         booking.refundReferenceId,
