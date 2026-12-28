@@ -1654,6 +1654,7 @@ model DatePlanOption {
 
 model DatePlan {
   id                  String              @id @default(uuid()) @db.Uuid
+  viewCount           Int?                @default(0)
   userId              String              @db.Uuid
   activityId          String              @db.Uuid
   title               String?
@@ -1871,7 +1872,6 @@ model DatePlanUserBoost {
   status               DatePlanUserBoostStatus @default(ACTIVE)
   startedAt            DateTime                @default(now())
   expiresAt            DateTime
-  viewCount            Int                     @default(0)
   requestCount         Int                     @default(0)
   approvedRequestCount Int                     @default(0)
   createdAt            DateTime                @default(now())

@@ -51,7 +51,7 @@ export const createDraftDatePlan = async (
   if (!activity) {
     throw new Error("Activity not found");
   }
-  const draftPlan = await prisma.datePlan.create({
+  const { viewCount: _views, ...draftPlan } = await prisma.datePlan.create({
     data: {
       userId,
       activityId,
@@ -150,7 +150,9 @@ export const updateDraftDatePlan = async (
     });
   });
 
-  return updatedPlan;
+  if (!updatedPlan) return null;
+  const { viewCount: _views, ...response } = updatedPlan;
+  return response;
 };
 
 export const publishDatePlan = async (planId: string, userId: string) => {
@@ -853,40 +855,18 @@ export const discoverDatePlan = async (
   const pageItems = ranked.slice(startIndex, startIndex + pageLimit + 1);
   const hasMore = pageItems.length > pageLimit;
   const selectedPlans = pageItems.slice(0, pageLimit);
-// ============================================
-// UPDATE ACTIVE DATE PLAN BOOST VIEW COUNT
-// ============================================
 
-const selectedPlanIds = selectedPlans.map(
-  (plan) => plan.id,
-);
+  // Count feed appearances without changing the plan's last edit time.
+  if (selectedPlans.length) {
+    const ids = selectedPlans.map((plan) => Prisma.sql`${plan.id}::uuid`);
+    await prisma.$executeRaw`
+      UPDATE "DatePlan"
+      SET "viewCount" = COALESCE("viewCount", 0) + 1
+      WHERE id IN (${Prisma.join(ids)})
+        AND "userId" <> ${userId}::uuid
+    `;
+  }
 
-if (selectedPlanIds.length > 0) {
-  const boostNow = new Date();
-
-  await prisma.datePlanUserBoost.updateMany({
-    where: {
-      datePlanId: {
-        in: selectedPlanIds,
-      },
-      userId: {
-        not: userId,
-      },
-      status: "ACTIVE",
-      startedAt: {
-        lte: boostNow,
-      },
-      expiresAt: {
-        gt: boostNow,
-      },
-    },
-    data: {
-      viewCount: {
-        increment: 1,
-      },
-    },
-  });
-}
   // ============================================
   // RESPONSE MAPPING
   // ============================================
@@ -1103,17 +1083,26 @@ export const requestToJoinDatePlan = async (
     }
   }
 
-  return prisma.datePlanRequest.create({
-    data: {
-      planId,
-      requesterId: userId,
-      message,
-      billSuggestionId,
-    },
+  return prisma.$transaction(async (tx) => {
+    const request = await tx.datePlanRequest.create({
+      data: {
+        planId,
+        requesterId: userId,
+        message,
+        billSuggestionId,
+      },
+      include: {
+        billSuggestion: true,
+      },
+    });
 
-    include: {
-      billSuggestion: true,
-    },
+    // Count successful requests without changing the plan's last edit time.
+    await tx.$executeRaw`
+      UPDATE "DatePlan"
+      SET "viewCount" = COALESCE("viewCount", 0) + 1
+      WHERE id = ${planId}::uuid
+    `;
+    return request;
   });
 };
 
@@ -2307,34 +2296,6 @@ export const getDatePlanHistory = async (
     }),
   ]);
 
- 
-// ============================================
-// DATE PLAN BOOST VIEW COUNTS
-// ============================================
-
-const planIds = plans.map((plan) => plan.id);
-
-const boostViewCounts = planIds.length
-  ? await prisma.datePlanUserBoost.groupBy({
-      by: ["datePlanId"],
-      where: {
-        datePlanId: {
-          in: planIds,
-        },
-        userId,
-      },
-      _sum: {
-        viewCount: true,
-      },
-    })
-  : [];
-
-const viewCountMap = new Map(
-  boostViewCounts.map((item) => [
-    item.datePlanId,
-    item._sum.viewCount ?? 0,
-  ]),
-);
   /*
    * Map plans to frontend response.
    */
@@ -2422,7 +2383,7 @@ const viewCountMap = new Map(
     return {
       id: plan.id,
       status: historyStatus,
-       viewCount: viewCountMap.get(plan.id) ?? 0,
+      viewCount: plan.viewCount,
       statusLabel,
       planStatus: plan.status,
       attendance: feedback
@@ -2685,21 +2646,7 @@ export const getDatePlanHistoryDetails = async (
       },
     }),
   ]);
-// ============================================
-// TOTAL DATE PLAN BOOST VIEWS
-// ============================================
 
-const boostViewStats = await prisma.datePlanUserBoost.aggregate({
-  where: {
-    datePlanId: planId,
-    userId,
-  },
-  _sum: {
-    viewCount: true,
-  },
-});
-
-const viewCount = boostViewStats._sum.viewCount ?? 0;
   const confirmed = plan.DateConfirmed?.[0] ?? null;
   const feedback = plan.feedbacks?.[0] ?? null;
 
@@ -2749,7 +2696,7 @@ const viewCount = boostViewStats._sum.viewCount ?? 0;
 
   return {
     id: plan.id,
-viewCount,
+    viewCount: plan.viewCount,
     /**
      * Status
      */
@@ -3025,7 +2972,7 @@ export const cancelDatePlanService = async (userId: string, planId: string) => {
 
   // 4. Cancel plan and get approved requests
   const result = await prisma.$transaction(async (tx) => {
-    const cancelledPlan = await tx.datePlan.update({
+    const { viewCount: _views, ...cancelledPlan } = await tx.datePlan.update({
       where: {
         id: planId,
       },
