@@ -63,10 +63,10 @@ export const sendGuestMessageController = async (
       throw new GuestMessageServiceError("Choose a template or enter a message (1–500 characters)");
     }
 
-    const data = await sendGuestMessageService(req.partner, query, input.data);
+    const { summary, ...data } = await sendGuestMessageService(req.partner, query, input.data);
 
     res.set("Cache-Control", "no-store");
-    return res.json({ success: data.failed === 0, data });
+    return res.json({ success: data.failed === 0, message: summary, data });
   } catch (error) {
     return handleGuestMessageError(error, res, next);
   }

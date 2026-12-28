@@ -27,7 +27,9 @@ export class AccountBlockedError extends Error {
     this.name = "AccountBlockedError";
   }
 }
-const HARDCODED_OTP = process.env.HARDCODED_OTP || "453525";
+
+const HARDCODED_OTP = process.env.HARDCODED_OTP?.trim();
+
 /* =========================================================
    CONFIG
 ========================================================= */
@@ -43,10 +45,11 @@ const HARDCODED_OTP = process.env.HARDCODED_OTP || "453525";
  * Production:
  * ALLOW_HARDCODED_OTP=false
  */
-const isHardcodedOtpAllowed = () => {
+const isHardcodedOtpAllowed = (): boolean => {
   return (
     // process.env.NODE_ENV !== "production" &&
-    process.env.ALLOW_HARDCODED_OTP === "true"
+    process.env.ALLOW_HARDCODED_OTP === "true" &&
+    /^\d{6}$/.test(HARDCODED_OTP || "")
   );
 };
 
@@ -386,7 +389,12 @@ export const verifyOtp = async ({
   // =====================================================
 
   const hardcodedOtpAllowed = isHardcodedOtpAllowed();
-
+console.log("[OTP DEBUG]", {
+  nodeEnv: process.env.NODE_ENV,
+  allowHardcodedOtp: process.env.ALLOW_HARDCODED_OTP,
+  hardcodedOtpConfigured: !!HARDCODED_OTP,
+  hardcodedOtpAllowed,
+});
   if (hardcodedOtpAllowed && enteredOtp === HARDCODED_OTP) {
 
     return await handleVerifiedUser({

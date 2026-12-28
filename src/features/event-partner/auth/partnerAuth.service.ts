@@ -43,7 +43,7 @@ interface Msg91Response {
   request_id?: string;
 }
 // ======================================================
-// HARDCODED OTP CONFIGURATION
+// DEVELOPMENT-ONLY OTP CONFIGURATION
 // ======================================================
 const isValidHardcodedOtp = (otp: string): boolean => {
   return (
@@ -53,6 +53,7 @@ const isValidHardcodedOtp = (otp: string): boolean => {
     otp === process.env.HARDCODED_OTP
   );
 };
+
 // ======================================================
 // VALIDATE PARTNER TYPE
 // ======================================================
@@ -279,9 +280,8 @@ export const sendPartnerOtp = async ({
     if (!host) throw new Error("No valid host invitation or account for the selected business");
   }
   // ============================================
-  // MSG91 OTP - TEMPORARILY DISABLED
+  // MSG91 OTP - ENABLED
   // ============================================
-  /*
   if (!MSG91_AUTH_KEY) {
     throw new Error("MSG91 auth key is not configured");
   }
@@ -295,15 +295,15 @@ export const sendPartnerOtp = async ({
     otp_length: "6",
     otp_expiry: "10",
   });
-  const result = await msg91Request(
+  await msg91Request(
     "POST",
     `/api/v5/otp?${params.toString()}`,
     {},
   );
-  */
   // ============================================
-  // DEVELOPMENT OTP
+  // DEVELOPMENT OTP - DISABLED
   // ============================================
+  /*
   if (
     process.env.NODE_ENV !== "development" ||
     process.env.ALLOW_HARDCODED_OTP !== "true" ||
@@ -311,6 +311,7 @@ export const sendPartnerOtp = async ({
   ) {
     throw new Error("Development OTP is not enabled");
   }
+  */
   return {
     phoneNumber: formattedNumber,
     type: partnerType,
@@ -413,17 +414,7 @@ export const verifyPartnerOtp = async ({
     throw new Error("Invalid device token");
   }
   getJwtSecret();
-  // ============================================
-  // HARDCODED OTP VERIFICATION
-  // ============================================
-  if (isValidHardcodedOtp(enteredOtp)) {
-    console.log("Development OTP verified");
-  }
-  // ============================================
-  // MSG91 VERIFICATION - TEMPORARILY DISABLED
-  // ============================================
-  /*
-  else {
+  if (!isValidHardcodedOtp(enteredOtp)) {
     const params = new URLSearchParams({
       mobile: formattedNumber.slice(1),
       otp: enteredOtp,
@@ -432,10 +423,6 @@ export const verifyPartnerOtp = async ({
       "GET",
       `/api/v5/otp/verify?${params.toString()}`,
     );
-  }
-  */
-  else {
-    throw new Error("Invalid OTP");
   }
   return handleVerifiedPartner({
     phoneNumber: formattedNumber,

@@ -30,6 +30,24 @@ export const findGuestMessageEvent = (
   });
 };
 
+export const findGuestNotifications = (eventId: string, eventDateId?: string) =>
+  prisma.notification.findMany({
+    where: {
+      type: "EVENT_PUBLISHED",
+      sender_id: null,
+      AND: [
+        { data: { path: ["subtype"], equals: "GUEST_MESSAGE" } },
+        { data: { path: ["eventId"], equals: eventId } },
+        ...(eventDateId ? [{ data: { path: ["eventDateId"], equals: eventDateId } }] : []),
+      ],
+    },
+    orderBy: [{ created_at: "desc" }, { id: "desc" }],
+    select: {
+      id: true, title: true, message: true, created_at: true, data: true,
+      receiver: { select: { id: true, full_name: true } },
+    },
+  });
+
 export const findRecipients = (eventId: string, eventDateId?: string) => {
   const booking: Prisma.EventBookingWhereInput = {
     eventId, eventDateId,
@@ -48,6 +66,6 @@ export const findRecipients = (eventId: string, eventDateId?: string) => {
         { eventBookingGuests: { some: { isNoShow: false, bookingTicket: { ...ticket, booking } } } },
       ],
     },
-    select: { id: true },
+    select: { id: true, full_name: true },
   });
 };
