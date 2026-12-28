@@ -5,61 +5,58 @@ import {
   TransactionType,
 } from "@prisma/client";
 
-export const dateNowConfirmMessage = {
-  async createDateConfirmedMessage(
-    tx: any,
-    conversationId: string,
-    senderId: string,
-    datePlanId: string,
-    confirmedDateId: string,
-  ) {
-    return tx.chatMessage.create({
-      data: {
-        conversationId,
-        senderId,
-        messageType: "DATE_CONFIRMED",
-        datePlanId,
-        metadata: {
-          confirmedDateId,
-          status: "ACTIVE",
-        },
+export async function updateDateInvites(
+  tx: Prisma.TransactionClient,
+  planId: string,
+  hostId: string,
+  requesterId: string,
+  confirmation: {
+    confirmedDateId: string;
+    participantLimit: number;
+    approvedParticipants: number;
+    remainingSlots: number;
+  },
+) {
+  const full = confirmation.remainingSlots === 0;
+  const invites = await tx.chatMessage.findMany({
+    where: {
+      datePlanId: planId,
+      senderId: hostId,
+      messageType: "DATE_INVITE",
+      deletedAt: null,
+      metadata: { path: ["status"], equals: "PENDING" },
+      conversation: full ? undefined : {
+        participants: { some: { userId: requesterId } },
       },
+    },
+    include: {
+      conversation: { select: { participants: { select: { userId: true } } } },
+    },
+    orderBy: { createdAt: "desc" },
+  });
 
-      include: {
-        datePlan: {
-          include: {
-            user: true,
+  const updates = [];
+  for (const invite of invites) {
+    const others = invite.conversation.participants.filter(p => p.userId !== hostId);
+    if (others.length !== 1) continue;
 
-            activity: true,
+    const receiverId = others[0].userId;
+    const approved = receiverId === requesterId;
+    if (!approved && !full) continue;
 
-            quickTitle: true,
-
-            whoPays: true,
-
-            joinRequestGender: true,
-
-            visibility: true,
-
-            vibes: {
-              include: {
-                option: true,
-              },
-            },
-
-            requests: {
-              select: {
-                id: true,
-                requesterId: true,
-                status: true,
-              },
-            },
-          },
+    const message = await tx.chatMessage.update({
+      where: { id: invite.id },
+      data: {
+        metadata: {
+          ...(invite.metadata as Prisma.JsonObject),
+          ...(approved ? confirmation : {}),
+          status: approved ? "APPROVED" : "REQUEST_CLOSED",
         },
-
-        sender: true,
       },
     });
+    updates.push({ receiverId, message });
   }
+  return updates;
 }
 
 export const DATE_PLAN_WALLET_PRICE = 10;

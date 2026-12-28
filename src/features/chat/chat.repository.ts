@@ -6,6 +6,16 @@ import { ConversationFilter, MessageFilterType } from "./chat.types";
 import { presenceService } from "./presence/presence.service";
 import { getSeatCapacity, getTicketTotalsByDate } from "../event-partner/events/event.details.helper";
 
+const confirmedDateFilter: Prisma.ChatMessageWhereInput = {
+  OR: [
+    { messageType: MessageType.DATE_CONFIRMED },
+    {
+      messageType: MessageType.DATE_INVITE,
+      metadata: { path: ["status"], equals: "APPROVED" },
+    },
+  ],
+};
+
 const formatEventSchedule = (date: {
   startDateTime: Date;
   endDateTime: Date | null;
@@ -496,7 +506,7 @@ export const chatRepository = {
     if (type === "date_invite") {
       where.messages = {
         some: {
-          messageType: MessageType.DATE_CONFIRMED,
+          ...confirmedDateFilter,
           deletedAt: null,
         },
       };
@@ -1789,10 +1799,16 @@ export const chatRepository = {
         // then user has already requested this plan.
         const is_already_requested = requests.length > 0;
 
+        const inviteStatus = message.messageType === MessageType.DATE_INVITE
+          ? (message.metadata as Prisma.JsonObject | null)?.status
+          : undefined;
+
         formattedDatePlan = {
           ...datePlanData,
           status:
-            requests[0]?.status === "APPROVED"
+            inviteStatus === "APPROVED" || inviteStatus === "REQUEST_CLOSED"
+              ? inviteStatus
+              : requests[0]?.status === "APPROVED"
               ? "APPROVED"
               : datePlanData.status === "BOOKED" && datePlanData.userId !== userId
                 ? "REQUEST_CLOSED"
@@ -2691,7 +2707,7 @@ export const chatRepository = {
             {
               messages: {
                 some: {
-                  messageType: MessageType.DATE_CONFIRMED,
+                  ...confirmedDateFilter,
                   deletedAt: null,
                   deletions: {
                     none: {

@@ -1,3 +1,4 @@
+import { updateDateInvites } from "./dateNow.helper";
 // Date Now Service
 import {
   PlanStatus,
@@ -1439,60 +1440,16 @@ export const approveDatePlanRequest = async (
     }
 
     // ======================================
-    // CREATE DATE_CONFIRMED MESSAGE
+    // Update the original invites without adding a second chat message.
     // ======================================
 
-    const message = await tx.chatMessage.create({
-      data: {
-        conversationId: conversation.id,
-
-        senderId,
-
-        messageType: "DATE_CONFIRMED",
-
-        datePlanId: request.planId,
-
-        metadata: {
-          confirmedDateId: confirmedDate.id,
-
-          status: "ACTIVE",
-
-          participantLimit,
-
-          approvedParticipants: newApprovedCount,
-
-          remainingSlots: Math.max(participantLimit - newApprovedCount, 0),
-        },
-      },
-
-      include: {
-        sender: true,
-
-        datePlan: {
-          include: {
-            user: true,
-
-            activity: true,
-
-            quickTitle: true,
-
-            whoPays: true,
-
-            joinRequestGender: true,
-
-            visibility: true,
-
-            requests: {
-              select: {
-                id: true,
-                requesterId: true,
-                status: true,
-              },
-            },
-          },
-        },
-      },
+    const updates = await updateDateInvites(tx, request.planId, senderId, receiverId, {
+      confirmedDateId: confirmedDate.id,
+      participantLimit,
+      approvedParticipants: newApprovedCount,
+      remainingSlots: Math.max(participantLimit - newApprovedCount, 0),
     });
+    const message = updates.find(update => update.receiverId === receiverId)?.message ?? null;
 
     // ======================================
     // UPDATE CONVERSATION TIME
@@ -1509,6 +1466,7 @@ export const approveDatePlanRequest = async (
     });
 
     return {
+      updates,
       approvedRequest,
       confirmedDate,
       conversation,
@@ -1537,7 +1495,7 @@ export const approveDatePlanRequest = async (
 
       conversationId: result.conversation.id,
 
-      messageId: result.message.id,
+      ...(result.message && { messageId: result.message.id }),
 
       senderId,
       receiverId,
@@ -1560,6 +1518,7 @@ export const approveDatePlanRequest = async (
 
     confirmedDateId: result.confirmedDate.id,
 
+    updates: result.updates,
     conversation: result.conversation,
 
     message: result.message,
