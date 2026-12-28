@@ -4,6 +4,7 @@ import {
   UserRelationshipStatus,
 } from "@prisma/client";
 import { calculateAge } from "../chat/chat.repository";
+import { validateMessagePermission } from "../chat/message/message-permission.helper";
 import {
   endRelationshipRepository,
   findRelationshipByIdRepository,
@@ -62,6 +63,8 @@ export const relationshipTagService = {
     if (!sender) {
       throw new Error("Sender user not found");
     }
+
+    await validateMessagePermission(senderId, receiverId);
 
     /**
      * ----------------------------------------
