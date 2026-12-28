@@ -1,4 +1,3 @@
-import { matchScoreUserSelect } from "../match-score/match-score.repository";
 import { updateDateInvites } from "./dateNow.helper";
 // Date Now Service
 import {
@@ -19,6 +18,7 @@ import {
   UpdateDatePlanActivityDTO,
   UpdateDatePlanInput,
 } from "./dateNow.types";
+import { matchScoreRepository, matchScoreUserSelect } from "../match-score/match-score.repository";
 import { calculateMatchScore } from "../../utils/matchScore.constants";
 import {
   calculateAge,
@@ -2009,9 +2009,10 @@ export const withdrawDatePlanRequest = async (
 
 export const testMatchScore = async (userId: string, targetUserId: string) => {
   const select = { ...matchScoreUserSelect, full_name: true };
-  const [currentUser, targetUser] = await Promise.all([
+  const [currentUser, targetUser, vipUsers] = await Promise.all([
     prisma.user.findUnique({ where: { id: userId }, select }),
     prisma.user.findUnique({ where: { id: targetUserId }, select }),
+    matchScoreRepository.getVipUsers([userId, targetUserId]),
   ]);
 
   if (!currentUser) {
@@ -2022,7 +2023,7 @@ export const testMatchScore = async (userId: string, targetUserId: string) => {
     throw new Error("Target user not found");
   }
 
-  const score = calculateMatchScore(currentUser, targetUser);
+  const score = calculateMatchScore(currentUser, targetUser, vipUsers.has(userId) && vipUsers.has(targetUserId));
 
   return {
     currentUser: {

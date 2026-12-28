@@ -154,8 +154,14 @@ export const getMatchScoresForUsers = async (
     ...uniqueCandidateIds,
   ];
 
-  const versions =
-    await matchScoreCache.getVersions(allUserIds);
+  const [profileVersions, vipUsers] = await Promise.all([
+    matchScoreCache.getVersions(allUserIds),
+    matchScoreRepository.getVipUsers(allUserIds),
+  ]);
+  // Membership can expire without a profile edit.
+  const versions = new Map(allUserIds.map(id => [
+    id, String(profileVersions.get(id) ?? 0) + (vipUsers.has(id) ? "-vip" : "-basic"),
+  ]));
 
   // ---------------------------------------
   // 2. Read cached scores in bulk
@@ -219,6 +225,7 @@ export const getMatchScoresForUsers = async (
     const match = calculateMatchScore(
       me,
       candidate,
+      vipUsers.has(userId) && vipUsers.has(candidateId),
     );
 
     const value: CachedMatchScore = {
@@ -245,9 +252,9 @@ export const getMatchScoresForUsers = async (
 
     for (const [candidateId, value] of calculatedScores) {
       if (
-        latestVersions.get(userId) === versions.get(userId) &&
+        latestVersions.get(userId) === profileVersions.get(userId) &&
         latestVersions.get(candidateId) ===
-          versions.get(candidateId)
+          profileVersions.get(candidateId)
       ) {
         safeScores.set(candidateId, value);
       }

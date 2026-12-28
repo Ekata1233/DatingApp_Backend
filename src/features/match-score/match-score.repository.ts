@@ -441,6 +441,7 @@ import { prisma } from "../../prisma/prismaClient";
 // Adjust the Prisma import path to match your project.
 
 export const matchScoreUserSelect = {
+  intentionId: true,
   id: true,
   gender: true,
   birth_date: true,
@@ -484,7 +485,6 @@ export const matchScoreUserSelect = {
       familyIncomeId: true,
       familyHomeId: true,
       nativePlaceId: true,
-      siblings: { select: { siblingTypeId: true, maritalId: true } },
     },
   },
 
@@ -502,20 +502,6 @@ export const matchScoreUserSelect = {
       },
     },
   },
-
-  bio: {
-    select: {
-      bio: true,
-    },
-  },
-
-  // The existing score only needs up to five photos.
-  photos: {
-    select: {
-      id: true,
-    },
-    take: 5,
-  },
 } satisfies Prisma.UserSelect;
 
 export type MatchScoreUser = Prisma.UserGetPayload<{
@@ -523,6 +509,21 @@ export type MatchScoreUser = Prisma.UserGetPayload<{
 }>;
 
 export const matchScoreRepository = {
+  async getVipUsers(userIds: string[]) {
+    const now = new Date();
+    const memberships = await prisma.userPackage.findMany({
+      where: {
+        user_id: { in: userIds },
+        status: "ACTIVE",
+        startDate: { lte: now },
+        OR: [{ endDate: null }, { endDate: { gt: now } }],
+        package: { name: { in: ["VIP", "VIP_ELITE"] } },
+      },
+      select: { user_id: true },
+    });
+    return new Set(memberships.map(row => row.user_id));
+  },
+
   async getUsersForMatchScore(
     userIds: string[],
   ): Promise<MatchScoreUser[]> {

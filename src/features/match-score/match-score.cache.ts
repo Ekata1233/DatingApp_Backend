@@ -71,7 +71,7 @@
 import { redis } from "../../lib/redis";
 
 const CACHE_TTL = 60 * 60 * 24; // 24 hours
-const ALGORITHM_VERSION = "v3";
+const ALGORITHM_VERSION = "v6";
 
 export type CachedMatchScore = {
   score: number;
@@ -84,8 +84,8 @@ const profileVersionKey = (userId: string) =>
 const scoreKey = (
   userId: string,
   targetId: string,
-  userVersion: number,
-  targetVersion: number,
+  userVersion: string,
+  targetVersion: string,
 ) =>
   `match:${ALGORITHM_VERSION}:${userId}:${userVersion}:${targetId}:${targetVersion}`;
 
@@ -117,7 +117,7 @@ export const matchScoreCache = {
   async getMany(
     userId: string,
     targetIds: string[],
-    versions: Map<string, number>,
+    versions: Map<string, string>,
   ) {
     const result = new Map<string, CachedMatchScore>();
 
@@ -129,8 +129,8 @@ export const matchScoreCache = {
       scoreKey(
         userId,
         targetId,
-        versions.get(userId) ?? 0,
-        versions.get(targetId) ?? 0,
+        versions.get(userId) ?? "0",
+        versions.get(targetId) ?? "0",
       ),
     );
 
@@ -157,7 +157,7 @@ export const matchScoreCache = {
   async setMany(
     userId: string,
     scores: Map<string, CachedMatchScore>,
-    versions: Map<string, number>,
+    versions: Map<string, string>,
   ) {
     if (scores.size === 0) {
       return;
@@ -170,8 +170,8 @@ export const matchScoreCache = {
         scoreKey(
           userId,
           targetId,
-          versions.get(userId) ?? 0,
-          versions.get(targetId) ?? 0,
+          versions.get(userId) ?? "0",
+          versions.get(targetId) ?? "0",
         ),
         value,
         { ex: CACHE_TTL },
