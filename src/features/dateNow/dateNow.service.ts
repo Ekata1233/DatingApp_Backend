@@ -1,3 +1,4 @@
+import { matchScoreUserSelect } from "../match-score/match-score.repository";
 import { updateDateInvites } from "./dateNow.helper";
 // Date Now Service
 import {
@@ -2007,56 +2008,10 @@ export const withdrawDatePlanRequest = async (
 // matchScore.service.ts
 
 export const testMatchScore = async (userId: string, targetUserId: string) => {
+  const select = { ...matchScoreUserSelect, full_name: true };
   const [currentUser, targetUser] = await Promise.all([
-    prisma.user.findUnique({
-      where: {
-        id: userId,
-      },
-      include: {
-        profile: true,
-        about: true,
-        bio: true,
-        eduWork: true,
-
-        skills: {
-          include: {
-            skill: true,
-          },
-        },
-
-        answer: {
-          include: {
-            option: true,
-            question: true,
-          },
-        },
-      },
-    }),
-
-    prisma.user.findUnique({
-      where: {
-        id: targetUserId,
-      },
-      include: {
-        profile: true,
-        about: true,
-        bio: true,
-        eduWork: true,
-
-        skills: {
-          include: {
-            skill: true,
-          },
-        },
-
-        answer: {
-          include: {
-            option: true,
-            question: true,
-          },
-        },
-      },
-    }),
+    prisma.user.findUnique({ where: { id: userId }, select }),
+    prisma.user.findUnique({ where: { id: targetUserId }, select }),
   ]);
 
   if (!currentUser) {
