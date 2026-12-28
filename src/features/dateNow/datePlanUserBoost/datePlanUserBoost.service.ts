@@ -56,6 +56,7 @@ export const activateDatePlanBoostService = async (
         id: true,
         userId: true,
         status: true,
+        viewCount: true,
       },
     });
 
@@ -361,6 +362,7 @@ export const activateDatePlanBoostService = async (
 
       boost: {
         ...userBoost,
+        viewCount: datePlan.viewCount,
 
         remainingSeconds,
       },
@@ -397,6 +399,7 @@ export const getActiveDatePlanBoostService =
 
         select: {
           id: true,
+          viewCount: true,
         },
       });
 
@@ -548,7 +551,7 @@ const approvedRequestCount =
     remainingSeconds,
 
     stats: {
-      views: boost.viewCount,
+      views: datePlan.viewCount,
 
       requests: requestCount,
 

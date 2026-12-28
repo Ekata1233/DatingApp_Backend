@@ -325,47 +325,18 @@ export const getMyPlansService = async ({
 
 const planIds = plans.map((plan) => plan.id);
 
-const boosts = await prisma.datePlanUserBoost.findMany({
+const activeBoosts = await prisma.datePlanUserBoost.findMany({
   where: {
-    datePlanId: {
-      in: planIds,
-    },
+    datePlanId: { in: planIds },
     userId,
+    status: "ACTIVE",
+    startedAt: { lte: now },
+    expiresAt: { gt: now },
   },
-  select: {
-    datePlanId: true,
-    status: true,
-    startedAt: true,
-    expiresAt: true,
-    viewCount: true,
-  },
+  select: { datePlanId: true },
 });
+const boostedPlanIds = new Set(activeBoosts.map((boost) => boost.datePlanId));
 
-// Map boost details by date plan ID
-const boostMap = new Map<
-  string,
-  {
-    viewCount: number;
-    isBoosted: boolean;
-  }
->();
-
-for (const boost of boosts) {
-  const existing = boostMap.get(boost.datePlanId) ?? {
-    viewCount: 0,
-    isBoosted: false,
-  };
-
-  const isActive =
-    boost.status === "ACTIVE" &&
-    boost.startedAt <= now &&
-    boost.expiresAt > now;
-
-  boostMap.set(boost.datePlanId, {
-    viewCount: existing.viewCount + boost.viewCount,
-    isBoosted: existing.isBoosted || isActive,
-  });
-}
   /**
    * Format response
    */
@@ -401,9 +372,8 @@ for (const boost of boosts) {
       id: plan.id,
 
       status: plan.status,
-        viewCount: boostMap.get(plan.id)?.viewCount ?? 0,
-
-  isBoosted: boostMap.get(plan.id)?.isBoosted ?? false,
+        viewCount: plan.viewCount,
+        isBoosted: boostedPlanIds.has(plan.id),
 
       statusLabel: isLiveNow ? "LIVE NOW" : plan.status,
 
