@@ -107,19 +107,19 @@ export function educationScore(
 
   switch (diff) {
     case 0:
-      return 5;
+      return 10;
 
     case 1:
-      return 4;
+      return 8;
 
     case 2:
-      return 3;
+      return 6;
 
     case 3:
-      return 2;
+      return 4;
 
     default:
-      return 1;
+      return 2;
   }
 }
 
@@ -147,14 +147,14 @@ export function degreeScore(
   const otherDegree = normalizeDegree(other);
 
   if (myDegree === otherDegree) {
-    return 3;
+    return 5;
   }
 
   if (
     myDegree.includes(otherDegree) ||
     otherDegree.includes(myDegree)
   ) {
-    return 2;
+    return 3;
   }
 
   return 1;
@@ -196,7 +196,7 @@ export function employmentTypeScore(
   }
 
   if (myEmploymentTypeId === otherEmploymentTypeId) {
-    return 3;
+    return 4;
   }
 
   return 1;
@@ -330,8 +330,8 @@ export function graduationYearScore(
 
   const diff = Math.abs(my - other);
 
-  if (diff === 0) return 3;
-  if (diff <= 2) return 2;
+  if (diff === 0) return 5;
+  if (diff <= 2) return 3;
   if (diff <= 5) return 1;
 
   return 0;
@@ -578,12 +578,11 @@ export function familyProfileScore(
     score += 1;
   }
 
-  if (me.siblingRelationId && me.siblingRelationId === other.siblingRelationId) {
-    score += 1;
-  }
-
-  if (me.siblingMaritalId && me.siblingMaritalId === other.siblingMaritalId) {
-    score += 1;
+  for (const key of ["siblingTypeId", "maritalId"] as const) {
+    const theirs = new Set(other.siblings?.map((s: any) => s[key]));
+    if (me.siblings?.some((s: any) => s[key] != null && theirs.has(s[key]))) {
+      score += 1;
+    }
   }
 
   return score;
@@ -631,7 +630,7 @@ export function drinkScore(my?: string, other?: string) {
   const score = scoreByDistance(
     DRINK_LEVEL[my ?? ""],
     DRINK_LEVEL[other ?? ""],
-    3
+    5
   );
 
   return score;
@@ -644,7 +643,7 @@ export function smokeScore(my?: string, other?: string) {
   return scoreByDistance(
     SMOKE_LEVEL[my?.toUpperCase() ?? ""],
     SMOKE_LEVEL[other?.toUpperCase() ?? ""],
-    3
+    5
   );
 }
 
@@ -655,7 +654,7 @@ export function workoutScore(my?: string, other?: string) {
   return scoreByDistance(
     WORKOUT_LEVEL[my?.toUpperCase() ?? ""],
     WORKOUT_LEVEL[other?.toUpperCase() ?? ""],
-    3
+    5
   );
 }
 
@@ -684,9 +683,9 @@ export function petScore(my?: string, other?: string) {
   if (!my || !other)
     return 0;
   if (my === other)
-    return 3;
+    return 5;
   if (PET_GROUP[my] === PET_GROUP[other])
-    return 2;
+    return 3;
 
   return 1;
 }
@@ -850,13 +849,13 @@ export function dietScore(my?: string, other?: string) {
     return 0;
 
   if (my === other)
-    return 3;
+    return 5;
 
   const compatible = DIET_COMPATIBILITY.some(pair =>
     pair.includes(my) && pair.includes(other)
   );
 
-  return compatible ? 2 : 1;
+  return compatible ? 3 : 1;
 }
 
 // =======================
@@ -894,7 +893,7 @@ export function languageScore(
 
   const similarity = common / union;
 
-  return Math.round(similarity * 5);
+  return Math.round(similarity * 10);
 }
 
 // =======================
@@ -978,22 +977,18 @@ export function getAnswerValues(
     .map((a) => a.option.value);
 }
 
-export function multiSelectScore(
-  my: string[] = [],
-  other: string[] = []
-): number {
-  if (!my.length || !other.length) return 0;
+export function exactAnswerScore(my: string | undefined, other: string | undefined, points: number) {
+  return my && my === other ? points : 0;
+}
 
-  const mySet = new Set(my.map(v => v.toLowerCase()));
-  const otherSet = new Set(other.map(v => v.toLowerCase()));
+// Score the proportion of distinct selections shared by both profiles.
+export function multiSelectScore(my: string[] = [], other: string[] = []): number {
+  const normalize = (values: string[]) =>
+    new Set(values.map(value => value.trim().toLowerCase()).filter(Boolean));
+  const mine = normalize(my);
+  const theirs = normalize(other);
+  if (!mine.size || !theirs.size) return 0;
 
-  const common = [...mySet].filter(v => otherSet.has(v)).length;
-
-  if (common >= 5) return 5;
-  if (common === 4) return 4.5;
-  if (common === 3) return 4;
-  if (common === 2) return 3;
-  if (common === 1) return 2;
-
-  return 0;
+  const common = [...mine].filter(value => theirs.has(value)).length;
+  return 10 * common / (mine.size + theirs.size - common);
 }

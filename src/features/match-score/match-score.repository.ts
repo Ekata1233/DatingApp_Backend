@@ -484,6 +484,7 @@ export const matchScoreUserSelect = {
       familyIncomeId: true,
       familyHomeId: true,
       nativePlaceId: true,
+      siblings: { select: { siblingTypeId: true, maritalId: true } },
     },
   },
 

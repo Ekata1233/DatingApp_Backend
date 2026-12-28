@@ -71,7 +71,7 @@
 import { redis } from "../../lib/redis";
 
 const CACHE_TTL = 60 * 60 * 24; // 24 hours
-const ALGORITHM_VERSION = "v2";
+const ALGORITHM_VERSION = "v3";
 
 export type CachedMatchScore = {
   score: number;

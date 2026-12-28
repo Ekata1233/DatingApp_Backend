@@ -1,4 +1,4 @@
-import { ageScore, ambitionScore, bioScore, buildAnswerMap, communicationScore, communityScore, degreeScore, dietScore, distanceScore, drinkScore, educationScore, employmentTypeScore, experienceScore, familyProfileScore, genderPreferenceScore, getAnswerValues, graduationYearScore, heightScore, languageScore, loveLanguageScore, multiSelectScore, occupationScore, orientationScore, petScore, photoScore, profileCompletenessScore, religionScore, salaryScore, smokeScore, workoutScore, zodiacScore } from "./matchScore";
+import { ageScore, ambitionScore, bioScore, buildAnswerMap, communicationScore, communityScore, degreeScore, dietScore, exactAnswerScore, drinkScore, educationScore, employmentTypeScore, experienceScore, familyProfileScore, genderPreferenceScore, getAnswerValues, graduationYearScore, heightScore, languageScore, loveLanguageScore, multiSelectScore, occupationScore, orientationScore, petScore, photoScore, profileCompletenessScore, religionScore, salaryScore, smokeScore, workoutScore, zodiacScore } from "./matchScore";
 
 export function calculateMatchScore(me: any, user: any) {
 
@@ -33,11 +33,6 @@ export function calculateMatchScore(me: any, user: any) {
         me.height,
         user.height
     );
-
-    // score += drinkScore(
-    //     me.profile.drinking,
-    //     user.profile.drinking
-    // );
 
     score += educationScore(
         me.eduWork?.highestEdu,
@@ -86,8 +81,8 @@ export function calculateMatchScore(me: any, user: any) {
 
     // score += distanceScore(distanceKm);
 
-const myAnswers = buildAnswerMap(me.answer ?? []);
-const otherAnswers = buildAnswerMap(user.answer ?? []);
+    const myAnswers = buildAnswerMap(me.answer ?? []);
+    const otherAnswers = buildAnswerMap(user.answer ?? []);
 
 
     score += drinkScore(
@@ -136,71 +131,16 @@ const otherAnswers = buildAnswerMap(user.answer ?? []);
         otherAnswers["star_sign"]
     );
 
-    score += multiSelectScore(
-        getAnswerValues(me.answer, "creativity"),
-        getAnswerValues(user.answer, "creativity")
-    );
+    score += exactAnswerScore(myAnswers.sleep, otherAnswers.sleep, 5);
+    score += exactAnswerScore(myAnswers.travel, otherAnswers.travel, 5);
 
-    score += multiSelectScore(
-        getAnswerValues(me.answer, "fan_favorites"),
-        getAnswerValues(user.answer, "fan_favorites")
-    );
-
-    score += multiSelectScore(
-        getAnswerValues(me.answer, "food_and_drinks"),
-        getAnswerValues(user.answer, "food_and_drinks")
-    );
-
-
-    score += multiSelectScore(
-        getAnswerValues(me.answer, "gaming"),
-        getAnswerValues(user.answer, "gaming")
-    );
-
-    score += multiSelectScore(
-        getAnswerValues(me.answer, "going_out"),
-        getAnswerValues(user.answer, "going_out")
-    );
-
-    score += multiSelectScore(
-        getAnswerValues(me.answer, "music"),
-        getAnswerValues(user.answer, "music")
-    );
-
-    score += multiSelectScore(
-        getAnswerValues(me.answer, "outdoors_and_adventure"),
-        getAnswerValues(user.answer, "outdoors_and_adventure")
-    );
-
-    score += multiSelectScore(
-        getAnswerValues(me.answer, "social_and_content"),
-        getAnswerValues(user.answer, "social_and_content")
-    );
-
-    score += multiSelectScore(
-        getAnswerValues(me.answer, "sports_and_fitness"),
-        getAnswerValues(user.answer, "sports_and_fitness")
-    );
-
-    score += multiSelectScore(
-        getAnswerValues(me.answer, "staying_in"),
-        getAnswerValues(user.answer, "staying_in")
-    );
-
-    score += multiSelectScore(
-        getAnswerValues(me.answer, "tv_and_movies"),
-        getAnswerValues(user.answer, "tv_and_movies")
-    );
-
-    score += multiSelectScore(
-        getAnswerValues(me.answer, "values_and_causes"),
-        getAnswerValues(user.answer, "values_and_causes")
-    );
-
-    score += multiSelectScore(
-        getAnswerValues(me.answer, "wellness_and_lifestyle"),
-        getAnswerValues(user.answer, "wellness_and_lifestyle")
-    );
+    for (const key of ["Favorites", "creativity"]) {
+        score += multiSelectScore(
+            getAnswerValues(me.answer, key),
+            getAnswerValues(user.answer, key)
+        );
+    }
+    score += exactAnswerScore(myAnswers.vip, otherAnswers.vip, 10);
 
     score += languageScore(
         me.profile?.languages?.map((l: any) => l.language?.name) ?? [],
