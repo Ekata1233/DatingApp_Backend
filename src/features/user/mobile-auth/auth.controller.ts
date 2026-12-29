@@ -3,6 +3,7 @@ import {
   Request,
   Response,
 } from "express";
+import { InvalidRefreshTokenError, refreshTokenService } from "./token.service";
 
 import {
   AccountBlockedError,
@@ -98,11 +99,13 @@ export const verifyOtpController = async (
     } = req.body;
 
     const result = await verifyOtp({
+      supportsRefresh: req.body.supportsRefresh === true,
       phoneNumber,
       otp,
       referralCode,
     });
 
+    res.setHeader("Cache-Control", "no-store");
     return res.status(200).json({
       success: true,
 
@@ -173,8 +176,25 @@ export const verifyOtpController = async (
 };
 
 /* =========================================================
-   LOGOUT
+   REFRESH TOKEN
 ========================================================= */
+
+export const refreshTokenController = async (req: Request, res: Response) => {
+  res.setHeader("Cache-Control", "no-store");
+  try {
+    const data = await refreshTokenService(req.body?.refreshToken);
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    if (error instanceof InvalidRefreshTokenError) {
+      return res.status(401).json({
+        success: false,
+        code: "REFRESH_TOKEN_INVALID",
+        message: "Please log in again",
+      });
+    }
+    return res.status(500).json({ success: false, message: "Unable to refresh token" });
+  }
+};
 
 export const logoutController = async (
   req: Request,

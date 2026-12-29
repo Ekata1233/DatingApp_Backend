@@ -853,10 +853,20 @@ function summarizePublicReviews<T extends {
   user: { id: string; full_name: string | null };
 }>(items: T[]) {
   const totalReviews = items.length;
-  const sum = items.reduce((total, item) => total + item.rating, 0);
+  const usersByRating = new Map(
+    [1, 2, 3, 4, 5].map(stars => [stars, new Set<string>()] as const),
+  );
+  let sum = 0;
+  for (const { rating, user } of items) {
+    sum += rating;
+    usersByRating.get(rating)?.add(user.id);
+  }
   return {
     averageRating: totalReviews ? Number((sum / totalReviews).toFixed(1)) : 0,
     totalReviews,
+    ratingCounts: Object.fromEntries(
+      Array.from(usersByRating, ([stars, users]) => [stars, users.size]),
+    ),
     reviews: items.map(({ user, ...review }) => ({
       ...review,
       user: review.isAnonymous ? null : { id: user.id, fullName: user.full_name },
@@ -941,14 +951,6 @@ const event = await prisma.event.findFirst({
       isTrending: true,
 
       businessDetailsId: true,
-      businessReviews: {
-        ...publicReviewQuery,
-        select: { ...publicReviewQuery.select, businessId: true, photos: true },
-      },
-      hostReviews: {
-        ...publicReviewQuery,
-        select: { ...publicReviewQuery.select, hostId: true },
-      },
 
       _count: {
         select: { likes: true },
@@ -1493,12 +1495,21 @@ if (debugEvent) {
   // ====================================================
 
   const [
+    businessReviews,
     host,
     bookingSummary,
     retryDates,
     ratingAndReviews,
     relatedEvents,
   ] = await Promise.all([
+    event.businessDetailsId
+      ? prisma.businessReview.findMany({
+          ...publicReviewQuery,
+          where: { ...publicReviewQuery.where, businessId: event.businessDetailsId },
+          select: { ...publicReviewQuery.select, businessId: true, photos: true },
+        })
+      : [],
+
     // ================================================
     // COMPLETE PUBLIC HOST DETAILS
     // ================================================
@@ -1611,8 +1622,6 @@ const whosJoining = eventDate
 
   const {
     businessDetails,
-    businessReviews,
-    hostReviews,
     tripDetails,
     _count,
     likes,
@@ -1822,7 +1831,6 @@ const whosJoining = eventDate
       ratingAndReviews.totalReviews,
 
     businessReviews: summarizePublicReviews(businessReviews),
-    hostReviews: summarizePublicReviews(hostReviews),
 
     // ================================================
     // NEW - RELATED EVENTS
