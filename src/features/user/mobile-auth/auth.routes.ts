@@ -1,9 +1,11 @@
 
 import { Router } from "express";
+import { rateLimit } from "express-rate-limit";
 import jwt from "jsonwebtoken";
 
 import {
   logoutController,
+  refreshTokenController,
   sendOtpController,
   verifyOtpController,
 } from "./auth.controller";
@@ -15,6 +17,12 @@ import {
 import authMiddleware from "../../../middleware/auth.middleware";
 
 const router = Router();
+
+router.post(
+  "/refresh-token",
+  rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: true, legacyHeaders: false }),
+  refreshTokenController,
+);
 
 /* =========================================================
    SEND OTP
