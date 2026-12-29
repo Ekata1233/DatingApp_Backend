@@ -89,6 +89,7 @@ export const walletRepository = {
 
           select: {
             id: true,
+            transactionNumber: true,
             amount: true,
             type: true,
             status: true,

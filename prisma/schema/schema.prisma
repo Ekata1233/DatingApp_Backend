@@ -1520,6 +1520,7 @@ model UserGift {
 }
 
 model Payment {
+  transactionNumber  String?              @unique @db.VarChar(50)
   id                 String               @id @default(uuid()) @db.Uuid
   userId             String               @db.Uuid
   amount             Decimal              @db.Decimal(10, 2)
@@ -2037,6 +2038,7 @@ model WalletGooglePlayPurchase {
 }
 
 model WalletTransaction {
+  transactionNumber  String?              @unique @db.VarChar(50)
   id                 String               @id @default(uuid()) @db.Uuid
   walletId           String               @db.Uuid
   amount             Decimal

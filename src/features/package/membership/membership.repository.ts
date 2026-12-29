@@ -154,6 +154,7 @@ export const findMembershipHistory = async (userId: string) => {
 
       payment: {
         select: {
+          transactionNumber: true,
           id: true,
           amount: true,
           currency: true,

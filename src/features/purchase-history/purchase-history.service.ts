@@ -48,6 +48,7 @@ type HistoryItem = {
   paymentMethod: string;
   gateway: string | null;
   gatewayPaymentMethod: string | null;
+  transactionId: string | null;
   paymentId: string | null;
   walletTransactionId: string | null;
   status: string;
@@ -149,6 +150,7 @@ export const getPurchaseHistoryService = async ({
   if (wants("ROSE") && walletAllowed) {
     const purchases =
       await prisma.rosePurchase.findMany({
+        include: { walletTransaction: { select: { transactionNumber: true } } },
         where: {
           userId,
           paymentMethod:
@@ -159,6 +161,7 @@ export const getPurchaseHistoryService = async ({
     for (const p of purchases) {
       items.push({
         id: p.id,
+        transactionId: p.walletTransaction?.transactionNumber ?? null,
         type: "ROSE",
         title: "Rose Purchase",
         quantity: p.quantity,
@@ -185,6 +188,7 @@ export const getPurchaseHistoryService = async ({
   if (wants("COMPLIMENT") && walletAllowed) {
     const purchases =
       await prisma.complimentPurchase.findMany({
+        include: { walletTransaction: { select: { transactionNumber: true } } },
         where: {
           userId,
           paymentMethod:
@@ -198,6 +202,7 @@ export const getPurchaseHistoryService = async ({
     for (const p of purchases) {
       items.push({
         id: p.id,
+        transactionId: p.walletTransaction?.transactionNumber ?? null,
         type: "COMPLIMENT",
         title: `${p.quantity} Compliments`,
         quantity: p.quantity,
@@ -232,6 +237,7 @@ export const getPurchaseHistoryService = async ({
             PurchasePaymentMethod.WALLET,
         },
         include: {
+          walletTransaction: { select: { transactionNumber: true } },
           boostOption: {
             include: {
               boost: true,
@@ -243,6 +249,7 @@ export const getPurchaseHistoryService = async ({
     for (const p of purchases) {
       items.push({
         id: p.id,
+        transactionId: p.walletTransaction?.transactionNumber ?? null,
         type: "BOOST",
         title: p.boostOption.boost.name,
         quantity: p.quantity,
@@ -274,6 +281,7 @@ export const getPurchaseHistoryService = async ({
   if (wants("DATE_PLAN") && walletAllowed) {
     const purchases =
       await prisma.datePlanPurchase.findMany({
+        include: { walletTransaction: { select: { transactionNumber: true } } },
         where: {
           userId,
           paymentMethod:
@@ -284,6 +292,7 @@ export const getPurchaseHistoryService = async ({
     for (const p of purchases) {
       items.push({
         id: p.id,
+        transactionId: p.walletTransaction?.transactionNumber ?? null,
         type: "DATE_PLAN",
         title: "Date Plan Purchase",
         quantity: p.quantity,
@@ -397,6 +406,7 @@ export const getPurchaseHistoryService = async ({
 
         items.push({
           id: payment.id,
+          transactionId: payment.transactionNumber,
           type: purchaseType,
           title: `${purchaseType.replace(
             "_",
@@ -450,6 +460,7 @@ export const getPurchaseHistoryService = async ({
 
       items.push({
         id: membership.id,
+        transactionId: payment?.transactionNumber ?? null,
         type,
         title: `${benefit.feature.title} included in ${plan.name}`,
         quantity: benefit.limit,
