@@ -329,6 +329,14 @@ export const handleSwipe = async (data: {
 
   const match = result.match;
 
+  if (action === "LIKE" && result.isNewMatch) {
+    trackBoostEvent({
+      targetUserId,
+      actorId: swiperId,
+      type: "LIKE",
+    }).catch(console.error);
+  }
+
   Promise.all([
     trackBoostEvent({
       targetUserId,

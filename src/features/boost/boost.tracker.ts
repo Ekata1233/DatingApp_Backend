@@ -282,16 +282,19 @@ export const trackBoostEvent = async ({
   if (type === "IMPRESSION") {
     await prisma.$transaction(async (tx) => {
       // ------------------------------------------------------
-      // A. CREATE RAW IMPRESSION EVENT
+      // A feed appearance also counts as a view, even without a detail open.
       // ------------------------------------------------------
 
-      await tx.boostEvent.create({
-        data: {
-          boost_usage_id: activeBoost.id,
-          user_id: targetUserId,
-          actor_id: actorId,
-          event_type: BoostEventType.IMPRESSION,
-        },
+      const event = {
+        boost_usage_id: activeBoost.id,
+        user_id: targetUserId,
+        actor_id: actorId,
+      };
+      await tx.boostEvent.createMany({
+        data: [
+          { ...event, event_type: BoostEventType.IMPRESSION },
+          { ...event, event_type: BoostEventType.PROFILE_VIEW, source: "feed" },
+        ],
       });
 
       // ------------------------------------------------------
@@ -304,6 +307,7 @@ export const trackBoostEvent = async ({
         },
 
         data: {
+          total_views: { increment: 1 },
           total_impressions: {
             increment: 1,
           },
@@ -320,6 +324,7 @@ export const trackBoostEvent = async ({
         },
 
         update: {
+          total_views: { increment: 1 },
           total_impressions: {
             increment: 1,
           },
@@ -327,14 +332,16 @@ export const trackBoostEvent = async ({
 
         create: {
           user_id: targetUserId,
+          total_views: 1,
           total_impressions: 1,
         },
       });
 
       // ==============================================
-      // HOURLY IMPRESSION
+      // HOURLY IMPRESSION AND VIEW
       // ==============================================
 
+      await incrementHourlyStats(tx, activeBoost.id, hour, "views");
       await incrementHourlyStats(
         tx,
         activeBoost.id,
@@ -517,8 +524,11 @@ export const trackBoostEvent = async ({
           user_id: targetUserId,
           actor_id: actorId,
           event_type: BoostEventType.PROFILE_VIEW,
+          source: "profile_details",
         },
       });
+
+      await incrementHourlyStats(tx, activeBoost.id, hour, "views");
 
       await tx.boostUsage.update({
         where: {
@@ -570,6 +580,8 @@ export const trackBoostEvent = async ({
           event_type: BoostEventType.LIKE,
         },
       });
+
+      await incrementHourlyStats(tx, activeBoost.id, hour, "likes");
 
       await tx.boostUsage.update({
         where: {
