@@ -30,8 +30,8 @@ export class GuestListError extends Error {
   }
 }
 
-const validateGuestListAccess = async (
-  params: GetGuestListParams,
+export const validateGuestListAccess = async (
+  params: Pick<GetGuestListParams, "partnerId" | "businessId" | "role" | "eventId">,
 ): Promise<GuestPermissions> => {
   const { partnerId, businessId, role, eventId } = params;
 
