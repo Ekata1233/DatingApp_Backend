@@ -1,3 +1,4 @@
+import { emitChatCounts } from "./chat-counts.socket";
 // src/modules/chat/sockets/chat.socket.service.ts
 
 import { Server, Socket } from "socket.io";
@@ -288,6 +289,7 @@ if (payload.messageType === MessageType.GIFT) {
       "message:receive",
       liveMessage,
     );
+    void emitChatCounts(payload.conversationId);
 
     /**
      * 4. Find the other participant.

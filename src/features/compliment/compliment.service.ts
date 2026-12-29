@@ -1,3 +1,4 @@
+import { emitChatCounts } from "../chat/socket/chat-counts.socket";
 import { prisma } from "../../prisma/prismaClient";
 import { getOrCreateConversation } from "../chat/chat.helper";
 import { createNotification } from "../notification/notification.service";
@@ -120,7 +121,7 @@ export const sendComplimentService = async (
         complimentIdeaText = idea.text;
     }
 
-    const result = await prisma.$transaction(async (tx) => {
+    const { conversationId, ...result } = await prisma.$transaction(async (tx) => {
         const COMPLIMENT_PRICE =
             COMPLIMENT_CONSTANTS.WALLET_PRICE;
 
@@ -374,6 +375,7 @@ export const sendComplimentService = async (
         
 
         return {
+            conversationId: conversation.id,
             success: true,
 
             message:
@@ -410,6 +412,8 @@ export const sendComplimentService = async (
             },
         };
     });
+
+    void emitChatCounts(conversationId);
 
     // 🔔 Send notification AFTER transaction successfully commits
     createNotification({

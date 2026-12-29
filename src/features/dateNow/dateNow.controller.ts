@@ -1,3 +1,4 @@
+import { emitChatCounts } from "../chat/socket/chat-counts.socket";
 import { NextFunction, Request, Response } from "express";
 
 import {
@@ -291,6 +292,7 @@ export const declineDatePlanRequestController = async (
     const io = getIO();
 
     io.to(`user:${result.receiverId}`).emit("message:receive", result.message);
+    void emitChatCounts(result.message.conversationId);
 
     return res.status(200).json({
       success: true,
@@ -627,6 +629,7 @@ export const cancelDatePlanController = async (req: Request, res: Response) => {
           "message:receive",
           chat.message,
         );
+        void emitChatCounts(chat.message.conversationId);
       }
     } catch (socketError) {
       console.error(
@@ -684,6 +687,7 @@ export const inviteToDatePlan = async (req: Request, res: Response) => {
     const io = getIO();
 
     io.to(`user:${receiverId}`).emit("message:receive", result.message);
+    void emitChatCounts(result.message.conversationId);
 
     return res.status(201).json({
       success: true,
