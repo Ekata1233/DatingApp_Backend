@@ -71,6 +71,7 @@ model User {
   EventBooking                     EventBooking[]
   eventReviews                     EventReview[]
   businessReviews                  BusinessReview[]
+  organizerFollows                 OrganizerFollow[]
   receivedNotifications            Notification[]                  @relation("ReceivedNotifications")
   sentNotifications                Notification[]                  @relation("SentNotifications")
   rosePurchases                    RosePurchase[]
@@ -1527,7 +1528,6 @@ model Payment {
   currency           String               @default("INR")
   payment_id         String?              @unique
   transactionId      String?
-  transactionNumber  String?              @unique @db.VarChar(50)
   status             PaymentStatus        @default(PENDING)
   purpose            PaymentPurpose
   referenceId        String?              @db.Uuid
@@ -2047,7 +2047,6 @@ model WalletTransaction {
   status             TransactionStatus
   source             TransactionSource?
   referenceId        String?
-  transactionNumber  String?              @unique @db.VarChar(50)
   description        String?
   balanceBefore      Decimal
   balanceAfter       Decimal

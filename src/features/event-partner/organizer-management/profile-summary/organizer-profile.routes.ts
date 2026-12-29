@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { optionalAuthMiddleware } from "../../../../middleware/optional.middleware";
 
 import {
   getPublicOrganizerProfileController,
@@ -6,10 +7,9 @@ import {
 
 const router = Router();
 
-// PUBLIC API - NO BEARER TOKEN REQUIRED
-
 router.get(
   "/organizer/:businessId/profile",
+  optionalAuthMiddleware,
   getPublicOrganizerProfileController,
 );
 

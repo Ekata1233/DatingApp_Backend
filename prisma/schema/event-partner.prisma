@@ -95,6 +95,7 @@ model BusinessDetails {
   hostActivityLogs         HostActivityLog[]
   venues                   OrganizerVenue[]
   businessReviews          BusinessReview[]
+  followers                OrganizerFollow[]
   verifyId                 VerifyId?
   yourEvents               YourEvents?
   organizerNotifications   OrganizerNotification[]
@@ -107,6 +108,18 @@ model BusinessDetails {
   @@index([registrationNumber])
   @@index([status])
   @@map("business_details")
+}
+
+model OrganizerFollow {
+  userId     String          @db.Uuid
+  businessId String          @db.Uuid
+  createdAt  DateTime        @default(now())
+  user       User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business   BusinessDetails @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@id([userId, businessId])
+  @@index([businessId])
+  @@map("organizer_follows")
 }
 
 model OrganizerNotification {
