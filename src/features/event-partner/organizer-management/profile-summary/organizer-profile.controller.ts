@@ -16,7 +16,7 @@ const organizerProfileParamsSchema = z.object({
 
 export const getPublicOrganizerProfileController =
   async (
-    req: Request,
+    req: Request & { user?: { id: string } },
     res: Response,
     next: NextFunction,
   ) => {
@@ -46,8 +46,10 @@ export const getPublicOrganizerProfileController =
       const data =
         await getPublicOrganizerProfileService(
           businessId,
+          req.user?.id,
         );
 
+      res.set("Cache-Control", "private, no-store");
       return res.status(200).json({
         success: true,
 

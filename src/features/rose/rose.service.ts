@@ -1,3 +1,4 @@
+import { emitChatCounts } from "../chat/socket/chat-counts.socket";
 // rose.service.ts
 import { prisma } from "../../prisma/prismaClient";
 import {
@@ -119,7 +120,7 @@ export const sendRoseService = async (
   }
 
   // Execute transaction
-  const result = await prisma.$transaction(async (tx) => {
+  const { conversationId, ...result } = await prisma.$transaction(async (tx) => {
     const ROSE_PRICE = 10;
 
     // =====================================================
@@ -397,6 +398,7 @@ export const sendRoseService = async (
     
 
     return {
+      conversationId: conversation.id,
       success: true,
 
       message: matched
@@ -428,6 +430,8 @@ export const sendRoseService = async (
   // =====================================================
   // ROSE AUTO MATCH NOTIFICATIONS
   // =====================================================
+
+  void emitChatCounts(conversationId);
 
   if (result.data.matched && result.data.matchId) {
     const matchId = result.data.matchId;

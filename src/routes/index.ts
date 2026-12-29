@@ -293,6 +293,7 @@ import userEventRoutes from "../features/user/events/userEvent.routes"
 import userEventReviewRoutes from "../features/user/events/reviews/user-event-review.routes"
 import myTicketsRoutes from "../features/user/events/my-tickets/my-tickets.routes"
 import eventLikeRoutes from "../features/user/events/likes/event-like.routes"
+import organizerFollowRoutes from "../features/user/events/follows/organizer-follow.routes"
 import { hostReviewRoutes, userHostReviewRoutes } from "../features/event-partner/host-management/review-rating/host-review.routes"
 import hostEventRoutes from "../features/event-partner/host-management/host-events/host-event.routes"
 import payoutRoutes from "../features/event-partner/events/payout/eventPayout.routes"
@@ -346,7 +347,7 @@ router.use("/event-partner/host-management", createHostRoutes)
 router.use("/users/", userHostReviewRoutes, myTicketsRoutes, eventLikeRoutes, userEventReviewRoutes, eventCheckoutRoute,userEventRoutes)
 
 
-router.use("/users-event/",userEventRoutes , organizerProfileRoutes)
+router.use("/users-event/", userEventRoutes, organizerProfileRoutes, organizerFollowRoutes)
 router.use("/users-event/",userEventRoutes,userEventReortRoutes)
 
 //===================================================

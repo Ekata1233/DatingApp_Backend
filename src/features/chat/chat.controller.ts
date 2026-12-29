@@ -1,3 +1,4 @@
+import { emitChatCounts } from "../chat/socket/chat-counts.socket";
 // src/modules/chat/chat.controller.ts
 
 import { AppError } from "../rose/AppError";
@@ -132,6 +133,7 @@ export const sendMessage = async (req: Request, res: Response) => {
       messageType: data.messageType,
       mediaUrl: data.mediaUrl,
     });
+    void emitChatCounts(data.conversationId);
 
     return res.status(201).json({
       success: true,
@@ -190,6 +192,7 @@ export const deleteMessage = async (req: Request, res: Response) => {
       userId,
       messageId: data.messageId,
     });
+    void emitChatCounts(result.conversationId);
 
     return res.status(200).json({
       success: true,
@@ -221,6 +224,7 @@ export const deleteConversation = async (req: Request, res: Response) => {
     }
 
     const result = await chatService.deleteConversation(conversationId, userId);
+    void emitChatCounts(conversationId);
 
     return res.status(200).json({
       success: true,
@@ -260,6 +264,7 @@ export const clearChat = async (req: Request, res: Response) => {
     }
 
     const result = await chatService.clearChat(conversationId, userId);
+    void emitChatCounts(conversationId);
 
     return res.status(200).json({
       success: true,
@@ -340,6 +345,7 @@ export const inviteToEvent = async (req: Request, res: Response) => {
 
     // Send event invite to User B in real time
     io.to(`user:${receiverId}`).emit("message:receive", result.message);
+    void emitChatCounts(result.message.conversationId);
 
     return res.status(201).json({
       success: true,
