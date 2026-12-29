@@ -831,6 +831,39 @@ return {
 // GET PUBLISHED USER EVENT DETAILS BY ID
 // ======================================================
 
+const publicReviewQuery = {
+  where: { status: "PUBLISHED", isDeleted: false, deletedAt: null },
+  orderBy: { createdAt: "desc" },
+  select: {
+    id: true,
+    rating: true,
+    comment: true,
+    createdAt: true,
+    isAnonymous: true,
+    isVerifiedGuest: true,
+    reply: true,
+    repliedAt: true,
+    user: { select: { id: true, full_name: true } },
+  },
+} as const;
+
+function summarizePublicReviews<T extends {
+  rating: number;
+  isAnonymous: boolean;
+  user: { id: string; full_name: string | null };
+}>(items: T[]) {
+  const totalReviews = items.length;
+  const sum = items.reduce((total, item) => total + item.rating, 0);
+  return {
+    averageRating: totalReviews ? Number((sum / totalReviews).toFixed(1)) : 0,
+    totalReviews,
+    reviews: items.map(({ user, ...review }) => ({
+      ...review,
+      user: review.isAnonymous ? null : { id: user.id, fullName: user.full_name },
+    })),
+  };
+}
+
 export const getUserEventByIdService = async (
   eventId: string,
   userId: string | null,
@@ -908,6 +941,14 @@ const event = await prisma.event.findFirst({
       isTrending: true,
 
       businessDetailsId: true,
+      businessReviews: {
+        ...publicReviewQuery,
+        select: { ...publicReviewQuery.select, businessId: true, photos: true },
+      },
+      hostReviews: {
+        ...publicReviewQuery,
+        select: { ...publicReviewQuery.select, hostId: true },
+      },
 
       _count: {
         select: { likes: true },
@@ -1570,6 +1611,8 @@ const whosJoining = eventDate
 
   const {
     businessDetails,
+    businessReviews,
+    hostReviews,
     tripDetails,
     _count,
     likes,
@@ -1778,7 +1821,8 @@ const whosJoining = eventDate
     totalReviews:
       ratingAndReviews.totalReviews,
 
-    ratingAndReviews,
+    businessReviews: summarizePublicReviews(businessReviews),
+    hostReviews: summarizePublicReviews(hostReviews),
 
     // ================================================
     // NEW - RELATED EVENTS
