@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { shareEventController } from "./event.share";
 
 import {
   getCheckedInUsersController,
@@ -66,6 +67,16 @@ router.get(
     return checkRole(req, res, next);
   },
   getEventByIdController
+);
+
+router.get(
+  "/events/:eventId/share",
+  partnerAuthMiddleware,
+  (req: PartnerRequest, res, next) => {
+    const checkRole = req.partner?.role === "HOST" ? hostRoleAccess : organizerRoleAccess;
+    return checkRole(req, res, next);
+  },
+  shareEventController,
 );
 
 router.patch(
