@@ -1472,14 +1472,17 @@ export const initPartnerGovernmentIdService = async ({
 
   const business = await getPartnerBusiness(partnerId, businessId);
 
-  if (!business.partner.isPhoneVerified) {
-    throw new PartnerGovernmentIdError(
-      403,
-      "Partner phone number must be verified",
-    );
-  }
+  if (
+  !business.partner.isPhoneVerified ||
+  !business.partner.phoneNumber
+) {
+  throw new PartnerGovernmentIdError(
+    403,
+    "Partner phone number must be verified",
+  );
+}
 
-  const mobileNumber = normalizeIndianMobile(business.partner.phoneNumber);
+const mobileNumber = normalizeIndianMobile(business.partner.phoneNumber);
 
   /* ------------------------------------------------------------------------ */
   /*                     CHECK EXISTING VERIFICATION                          */
