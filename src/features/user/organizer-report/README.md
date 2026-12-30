@@ -57,9 +57,11 @@ Use a user Bearer token and the organizer profile's businessId for `POST /api/us
 
 Reasons include FRAUD, HARASSMENT, SAFETY_CONCERN, MISLEADING_INFORMATION, PAYMENT_ISSUE, INAPPROPRIATE_BEHAVIOR, SPAM and OTHER. OTHER requires a description.
 
-Use an employee Bearer token with REPORT view permission for `GET /api/admin/organizer-reports?page=1&limit=20`. Optional filters are businessId and status (PENDING or RESOLVED).
+Both admin endpoints accept unauthenticated requests. Anyone with access can read reporter details and resolve reports. New resolutions leave `reviewedById` null.
 
-Use REPORT update permission for `PATCH /api/admin/organizer-reports/:reportId/resolve`.
+List reports with `GET /api/admin/organizer-reports?page=1&limit=20`. Optional filters are businessId and status (PENDING or RESOLVED).
+
+Resolve a pending report with `PATCH /api/admin/organizer-reports/:reportId/resolve`.
 
 ```json
 {"adminNote":"Confirmed the duplicate charge was refunded."}
