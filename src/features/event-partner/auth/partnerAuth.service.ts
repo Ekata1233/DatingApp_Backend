@@ -461,9 +461,11 @@ const handleVerifiedPartner = async ({
       // FIND EXISTING PARTNER
       // ==========================================
       const existingPartner =
-        await tx.eventPartner.findUnique({
+        await tx.eventPartner.findFirst({
           where: {
             phoneNumber,
+            // Suspended partners still reserve their number and must fail the status check.
+            accountStatus: { not: "DELETED" },
           },
         });
      // ==========================================
