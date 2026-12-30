@@ -142,6 +142,7 @@ model User {
   incidentReports                  EventIncidentReport[]           @relation("GuestIncidentReports")
   waitlist                         Waitlist?
   hostReviews                      HostReview[]
+  organizerReports                 OrganizerReport[]
 
   @@index([phone_number])
   @@index([google_id])
