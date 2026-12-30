@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { downloadGuestInvoices } from "./invoice.download";
+import { downloadGuestInvoices, downloadWelvorsInvoice } from "./invoice.download";
 import { invoiceDownloadAuth } from "./invoice.link";
 import { partnerAuthMiddleware } from "../../../../middleware/partnerAuth.middleware";
 import { requirePartnerRole } from "../../../../middleware/partnerRole.middleware";
@@ -20,6 +20,13 @@ router.get(
   partnerAuthMiddleware,
   requirePartnerRole("ORGANIZER"),
   getGuestInvoiceDetailsController,
+);
+
+router.get(
+  "/invoices/welvors/download",
+  partnerAuthMiddleware,
+  requirePartnerRole("ORGANIZER"),
+  downloadWelvorsInvoice,
 );
 
 router.get(

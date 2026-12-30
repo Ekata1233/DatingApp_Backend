@@ -115,7 +115,10 @@ import adminWithdrawalRoutes from "../features/admin/withdrawal/withdrawal.route
 
 import organizerReportRoutes from "../features/user/organizer-report/organizerReport.routes";
 
+import eventCancellationPolicyRoutes from "../features/admin/event-cancellation-policy/eventCancellationPolicy.routes";
+
 const router = Router();
+router.use("/admin/event-cancellation-policy", eventCancellationPolicyRoutes);
 router.use(organizerReportRoutes);
 router.use("/user/wallet/withdrawal", withdrawalRoutes);
 router.use("/admin/wallet-withdrawals", adminWithdrawalRoutes);

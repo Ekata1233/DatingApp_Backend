@@ -54,7 +54,14 @@ const escapeHtml = (text: string) =>
 async function guestFile(list: List, format: "csv" | "pdf") {
   const headers = ["Guest", "Age", "Gender", "Booking number", "Ticket ID", "Type", "Status",
     "Booked (IST)", "Check-in (IST)", "Check-out (IST)", "Cancellation reason"];
-  const rows = list.items.map(g => [
+  const rows = list.items.flatMap(booking => {
+    const attendees = booking.ticketGuests.flatMap(ticket => ticket.guests.map((guest): typeof booking => ({
+      ...booking, ...guest, ticketId: ticket.ticketId, ticketType: ticket.ticketType,
+      status: booking.status === "CANCELLED" ? "CANCELLED" : guest.isNoShow ? "NO_SHOW"
+        : guest.checkedInAt ? "CHECKED_IN" : "NOT_ARRIVED",
+    })));
+    return attendees.length ? attendees : [booking];
+  }).map(g => [
     g.fullName, g.age, g.gender, g.bookingNumber, g.ticketId, g.ticketType, g.status,
     g.bookedAt, g.checkedInAt, g.checkedOutAt, g.cancellationReason,
   ].map(v => v instanceof Date ? date.format(v) : String(v ?? "")));

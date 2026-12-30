@@ -1,5 +1,6 @@
 import { differenceInYears } from "date-fns";
 
+import { guestSummary } from "../../../event/bookingGuest";
 import {
   Prisma,
   EventBookingStatus,
@@ -390,6 +391,7 @@ export const getGuestListService = async (params: GetGuestListParams) => {
               id: true,
               ticketId: true,
               ticketType: true,
+              guests: { select: guestSummary },
               status: true,
               checkedInAt: true,
               checkedOutAt: true,
@@ -498,6 +500,9 @@ export const getGuestListService = async (params: GetGuestListParams) => {
       id: booking.id,
       userId: booking.userId,
       bookingId: booking.id,
+      ticketGuests: booking.tickets.map(({ ticketId, ticketType, guests }) => ({
+        ticketId, ticketType, guests,
+      })),
       bookingNumber: booking.bookingNumber,
       cancellationReason: booking.cancellationReason,
       bookingTicketId: ticket?.id ?? null,

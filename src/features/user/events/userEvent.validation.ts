@@ -56,6 +56,16 @@ export const getUserReactivationIdSchema = z
 // EVENT CHECKOUT VALIDATION
 // ======================================================
 
+export const checkoutGuestSchema = z.object({
+  fullName: z.string().trim().min(1).max(150),
+  gender: z.string().trim().min(1).max(50),
+  email: z.string().trim().email().optional(),
+  phoneNumber: z.string().trim().min(1).max(30).optional(),
+  age: z.number().int().min(18).max(120).optional(),
+  emergencyContactName: z.string().trim().min(1).max(150).optional(),
+  emergencyContactPhone: z.string().trim().min(1).max(30).optional(),
+}).strict();
+
 export const calculateEventCheckoutSchema = z
   .object({
     eventDateId: z.string().uuid({
@@ -67,6 +77,7 @@ export const calculateEventCheckoutSchema = z
         z
           .object({
             ticketType: z.enum(["MEN", "WOMEN", "OTHER", "COUPLE"]),
+            guests: z.array(checkoutGuestSchema).max(200).default([]),
 
             quantity: z
               .number()
@@ -84,6 +95,7 @@ export const calculateEventCheckoutSchema = z
   .strict()
   .superRefine((data, ctx) => {
     const ticketTypes = new Set<string>();
+    let unassignedSeats = 0;
 
     data.tickets.forEach((ticket, index) => {
       if (ticketTypes.has(ticket.ticketType)) {
@@ -97,8 +109,27 @@ export const calculateEventCheckoutSchema = z
       }
 
       ticketTypes.add(ticket.ticketType);
+      const seats = ticket.quantity * (ticket.ticketType === "COUPLE" ? 2 : 1);
+      unassignedSeats += seats - ticket.guests.length;
+      if (ticket.guests.length > seats) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["tickets", index, "guests"],
+          message: `Too many guests for ${ticket.ticketType} tickets`,
+        });
+      }
     });
+
+    if (unassignedSeats !== 1) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["tickets"],
+        message: "Provide details for every additional person. Leave exactly one seat for yourself.",
+      });
+    }
   });
+
+export type CheckoutTicket = z.infer<typeof calculateEventCheckoutSchema>["tickets"][number];
 
 export const checkoutEventIdSchema = z.string().uuid({
   message: "Invalid event ID",
