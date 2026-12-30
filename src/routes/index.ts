@@ -113,7 +113,10 @@ import supportContactRoutes from "../features/event-partner/support-contact/part
 import withdrawalRoutes from "../features/wallet/withdrawal/withdrawal.routes";
 import adminWithdrawalRoutes from "../features/admin/withdrawal/withdrawal.routes";
 
+import organizerReportRoutes from "../features/user/organizer-report/organizerReport.routes";
+
 const router = Router();
+router.use(organizerReportRoutes);
 router.use("/user/wallet/withdrawal", withdrawalRoutes);
 router.use("/admin/wallet-withdrawals", adminWithdrawalRoutes);
 
