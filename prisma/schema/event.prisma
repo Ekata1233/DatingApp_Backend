@@ -143,17 +143,19 @@ model Event {
   // Relation
   reviews EventReview[]
 
-  createdAt           DateTime             @default(now())
-  updatedAt           DateTime             @updatedAt
-  deletedAt           DateTime?
-  pausedAt            DateTime?
-  pauseReason         String?
-  resumedAt           DateTime?
-  expiredAt           DateTime?
-  reactivatedAt       DateTime?
-  completedAt         DateTime?
-  ChatMessage         ChatMessage[]
-  organizerAttentions OrganizerAttention[]
+  createdAt                DateTime                       @default(now())
+  updatedAt                DateTime                       @updatedAt
+  deletedAt                DateTime?
+  pausedAt                 DateTime?
+  pauseReason              String?
+  resumedAt                DateTime?
+  expiredAt                DateTime?
+  reactivatedAt            DateTime?
+  completedAt              DateTime?
+  ChatMessage              ChatMessage[]
+  organizerAttentions      OrganizerAttention[]
+  cancellationPolicyId     Int?
+  cancellationPolicyConfig EventCancellationPolicyConfig? @relation(fields: [cancellationPolicyId], references: [id], onDelete: Restrict)
 
   @@index([hostId])
   @@index([organizerVenueId])
@@ -837,6 +839,18 @@ model EventAfter {
   updatedAt DateTime @updatedAt
 
   @@map("event_after")
+}
+
+model EventCancellationPolicyConfig {
+  id          Int      @id @default(autoincrement())
+  title       String   @unique @db.VarChar(150)
+  description String   @db.Text
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  events Event[]
+
+  @@map("event_cancellation_policies")
 }
 
 enum EventReportReason {
