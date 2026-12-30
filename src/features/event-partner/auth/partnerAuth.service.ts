@@ -1,5 +1,5 @@
 import https from "https";
-import jwt from "jsonwebtoken";
+import { clearedRefresh, digest, getJwtSecret, InvalidPartnerRefresh, issueAccess, newRefreshToken, sessionExpiry } from "./partnerToken.service";
 import { randomUUID } from "crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../../../prisma/prismaClient";
@@ -19,6 +19,7 @@ interface SendOtpInput {
   businessId?: unknown;
 }
 interface VerifyOtpInput {
+  supportsRefresh?: boolean;
   phoneNumber: string;
   otp: string;
   type: PartnerRole;
@@ -30,12 +31,6 @@ interface SelectRoleInput {
   sessionId: string;
   role: PartnerRole;
   businessId: string;
-}
-interface GenerateTokenInput {
-  partnerId: string;
-  sessionId: string;
-  role?: PartnerRole;
-  businessId?: string;
 }
 interface Msg91Response {
   type: string;
@@ -142,42 +137,6 @@ const selectedHostWhere = (businessId: string, phoneNumber: string, now: Date) =
       },
     ],
   } satisfies Prisma.HostWhereInput;
-};
-// ======================================================
-// JWT SECRET
-// ======================================================
-const getJwtSecret = () => {
-  const secret = process.env.PARTNER_JWT_SECRET;
-  if (!secret) {
-    throw new Error(
-      "PARTNER_JWT_SECRET is not configured",
-    );
-  }
-  return secret;
-};
-// ======================================================
-// GENERATE PARTNER JWT
-// ======================================================
-const generatePartnerToken = ({
-  partnerId,
-  sessionId,
-  role,
-  businessId,
-}: GenerateTokenInput) => {
-  return jwt.sign(
-    {
-      partnerId,
-      sessionId,
-      tokenType: "PARTNER",
-      ...(role && { role }),
-      ...(businessId && { businessId }),
-    },
-    getJwtSecret(),
-    {
-      expiresIn: "30d",
-      algorithm: "HS256",
-    },
-  );
 };
 // ======================================================
 // COMMON MSG91 REQUEST
@@ -387,6 +346,7 @@ const partnerSelect = {
 // VERIFY OTP - ORGANIZER AND HOST
 // ======================================================
 export const verifyPartnerOtp = async ({
+  supportsRefresh = false,
   phoneNumber,
   otp,
   type,
@@ -425,6 +385,7 @@ export const verifyPartnerOtp = async ({
     );
   }
   return handleVerifiedPartner({
+    supportsRefresh,
     phoneNumber: formattedNumber,
     deviceToken,
     type: partnerType,
@@ -435,6 +396,7 @@ export const verifyPartnerOtp = async ({
 // 3. HANDLE VERIFIED PARTNER
 // ======================================================
 const handleVerifiedPartner = async ({
+  supportsRefresh,
   phoneNumber,
   deviceToken,
     type,
@@ -442,10 +404,13 @@ const handleVerifiedPartner = async ({
 }: {
   phoneNumber: string;
   deviceToken?: string;
-   type: PartnerRole;
+  type: PartnerRole;
+  supportsRefresh: boolean;
   selectedBusinessId?: string;
 }) => {
   const sessionId = randomUUID();
+  const refresh = supportsRefresh ? newRefreshToken() : null;
+  const expires = refresh ? sessionExpiry() : null;
   const result = await prisma.$transaction(
     async (tx) => {
       const now = new Date();
@@ -608,6 +573,7 @@ if (type === "HOST" && !selectedBusinessId) {
                 existingPartner.phoneVerifiedAt ||
                 now,
               // Replace previous session
+              ...clearedRefresh,
               sessionId,
               deviceToken: deviceToken || null,
               lastLoginAt: now,
@@ -634,6 +600,24 @@ if (type === "HOST" && !selectedBusinessId) {
             },
           });
         partnerId = newPartner.id;
+      }
+      async function loginTokens(role?: PartnerRole, businessId?: string) {
+        if (refresh) {
+          await tx.eventPartner.update({
+            where: { id: partnerId },
+            data: {
+              refreshTokenHash: refresh.refreshTokenHash,
+              refreshTokenExpiresAt: expires,
+              refreshRole: role ?? null,
+              refreshBusinessId: businessId ?? null,
+            },
+            select: { id: true },
+          });
+        }
+        return {
+          ...issueAccess(partnerId, sessionId, expires, role, businessId),
+          ...(refresh && { refreshToken: refresh.refreshToken }),
+        };
       }
       // Create an Organizer draft only when no business exists.
       if (type === "ORGANIZER" && !selectedBusinessId) {
@@ -693,7 +677,7 @@ if (type === "HOST" && !selectedBusinessId) {
             },
           },
         });
-        return { partner, isRegister, selectedHost: host } as const;
+        return { partner, isRegister, selectedHost: host, tokens: await loginTokens("HOST", host.businessId) } as const;
       }
       const partner = await tx.eventPartner.findUniqueOrThrow({
         where: { id: partnerId },
@@ -839,6 +823,7 @@ if (type === "HOST" && !selectedBusinessId) {
         hasPendingInvitation,
         nextScreen,
         selectedOrganizer,
+        tokens: await loginTokens(selectedOrganizer?.role, selectedOrganizer?.businessId),
       };
     },
   );
@@ -857,12 +842,7 @@ if (type === "HOST" && !selectedBusinessId) {
     }
     return {
       partner: result.partner,
-      token: generatePartnerToken({
-        partnerId: result.partner.id,
-        sessionId,
-        role: "HOST",
-        businessId: host.businessId,
-      }),
+      tokens: result.tokens,
       type,
       role: "HOST" as const,
       businessId: host.businessId,
@@ -903,18 +883,12 @@ if (type === "HOST" && !selectedBusinessId) {
   }
 
   const organizer = result.selectedOrganizer;
-  const token = generatePartnerToken({
-    partnerId: result.partner.id,
-    sessionId,
-    role: organizer?.role,
-    businessId: organizer?.businessId,
-  });
   // ============================================
   // FINAL RESPONSE
   // ============================================
   return {
     partner: result.partner,
-    token,
+    tokens: result.tokens,
     type,
     ...(organizer && {
       role: organizer.role,
@@ -972,6 +946,7 @@ export const selectPartnerRole = async ({
       },
       select: {
         id: true,
+        refreshTokenExpiresAt: true,
       },
     });
   if (!partner) {
@@ -980,6 +955,17 @@ export const selectPartnerRole = async ({
     );
   }
   // ============================================
+  async function selectTokens(expires: Date | null) {
+    const tokens = issueAccess(partnerId, sessionId, expires, role, businessId);
+    if (expires) {
+      await prisma.eventPartner.update({
+        where: { id: partnerId, sessionId },
+        data: { refreshRole: role, refreshBusinessId: businessId },
+        select: { id: true },
+      });
+    }
+    return tokens;
+  }
   // ORGANIZER ROLE
   // ============================================
   if (role === "ORGANIZER") {
@@ -1011,14 +997,8 @@ export const selectPartnerRole = async ({
     // ==========================================
     // ORGANIZER JWT
     // ==========================================
-    const token = generatePartnerToken({
-      partnerId,
-      sessionId,
-      role: "ORGANIZER",
-      businessId,
-    });
     return {
-      token,
+      ...await selectTokens(partner.refreshTokenExpiresAt),
       role: "ORGANIZER",
       businessId,
       hostId: null,
@@ -1089,14 +1069,8 @@ export const selectPartnerRole = async ({
   // ============================================
   // GENERATE HOST JWT
   // ============================================
-  const token = generatePartnerToken({
-    partnerId,
-    sessionId,
-    role: "HOST",
-    businessId,
-  });
   return {
-    token,
+    ...await selectTokens(partner.refreshTokenExpiresAt),
     role: "HOST",
     businessId,
     hostId: host.id,
@@ -1131,6 +1105,7 @@ export const partnerLogoutService = async (
       },
       data: {
         sessionId: null,
+        ...clearedRefresh,
         deviceToken: null,
       },
     });
@@ -1143,3 +1118,44 @@ export const partnerLogoutService = async (
     message: "Logged out successfully",
   };
 };
+
+export async function refreshPartnerToken(value: unknown) {
+  if (typeof value !== "string" || !/^[a-f0-9]{128}$/.test(value)) {
+    throw new InvalidPartnerRefresh();
+  }
+  const refreshTokenHash = digest(value);
+  return prisma.$transaction(async (tx) => {
+    const partner = await tx.eventPartner.findUnique({
+      where: { refreshTokenHash },
+      select: {
+        id: true, sessionId: true, phoneNumber: true,
+        refreshRole: true, refreshBusinessId: true, refreshTokenExpiresAt: true,
+      },
+    });
+    if (!partner?.sessionId || !partner.refreshTokenExpiresAt) throw new InvalidPartnerRefresh();
+    const { id, sessionId, refreshRole: role, refreshBusinessId: businessId, refreshTokenExpiresAt } = partner;
+    if ((role !== null && role !== "HOST" && role !== "ORGANIZER") || Boolean(role) !== Boolean(businessId)) {
+      throw new InvalidPartnerRefresh();
+    }
+    const now = new Date();
+    const next = newRefreshToken();
+    // Compare and rotate in one write so only one concurrent refresh succeeds.
+    const rotated = await tx.eventPartner.updateMany({
+      where: {
+        id, sessionId, refreshTokenHash, refreshRole: role, refreshBusinessId: businessId,
+        refreshTokenExpiresAt: { gt: now }, deletedAt: null, accountStatus: "ACTIVE",
+        isPhoneVerified: true,
+        ...(role === "ORGANIZER" && businessId && { businesses: { some: { id: businessId } } }),
+        ...(role === "HOST" && businessId && {
+          hosts: { some: { ...selectedHostWhere(businessId, partner.phoneNumber ?? "", now), partnerId: id } },
+        }),
+      },
+      data: { refreshTokenHash: next.refreshTokenHash },
+    });
+    if (rotated.count !== 1) throw new InvalidPartnerRefresh();
+    return {
+      ...issueAccess(id, sessionId, refreshTokenExpiresAt, role ?? undefined, businessId ?? undefined),
+      refreshToken: next.refreshToken,
+    };
+  });
+}
