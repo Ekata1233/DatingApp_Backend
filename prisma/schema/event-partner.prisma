@@ -1,7 +1,8 @@
 model EventPartner {
   id                     String                  @id @default(uuid()) @db.Uuid
   fullName               String?
-  phoneNumber            String                  @unique
+  /// PostgreSQL enforces uniqueness only for non-deleted partners via a partial index.
+  phoneNumber            String?
   isPhoneVerified        Boolean                 @default(false)
   phoneVerifiedAt        DateTime?
   email                  String?                 @unique
