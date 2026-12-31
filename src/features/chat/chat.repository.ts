@@ -664,6 +664,14 @@ export const chatRepository = {
                 id: true,
                 full_name: true,
                 birth_date: true,
+                blockedUsers: {
+                  where: { blockedId: userId },
+                  select: { id: true },
+                },
+                blockedBy: {
+                  where: { blockerId: userId },
+                  select: { id: true },
+                },
 
                 photos: {
                   where: {
@@ -1348,6 +1356,10 @@ export const chatRepository = {
           user: {
             id: otherUser.id,
             fullName: otherUser.full_name,
+            isBlocked:
+              otherUser.blockedUsers.length > 0 || otherUser.blockedBy.length > 0,
+            isBlockedByUser: otherUser.blockedUsers.length > 0,
+            isBlockedByMe: otherUser.blockedBy.length > 0,
             age: calculateAge(otherUser.birth_date),
             profilePhoto: otherUser.photos[0]?.media_url ?? null,
             matchPercentage: compatibility?.percentage ?? 0,
