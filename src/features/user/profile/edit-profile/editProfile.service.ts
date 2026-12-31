@@ -1,3 +1,4 @@
+import { matchScoreCache } from "../../../match-score/match-score.cache";
 import { MediaType, QuestionCategory, QuestionScreen } from "@prisma/client";
 import { prisma } from "../../../../prisma/prismaClient";
 import {
@@ -151,6 +152,7 @@ export const updateBasicInfoService = async (userId: string, payload: any) => {
   // );
 
   // Clear cache only after a successful transaction
+  await matchScoreCache.invalidateUser(userId);
   await redis.del(`profile:edit:${userId}`);
   // await redis.del(`feed:details:${userId}`);
   await clearUserFeedDetailsCache(userId);
@@ -340,6 +342,7 @@ export const updateQuestionAnswersService = async (
   //   userId,
   // );
 
+  await matchScoreCache.invalidateUser(userId);
   await redis.del(`profile:edit:${userId}`);
   // await redis.del(`feed:details:${userId}`);
   await clearUserFeedDetailsCache(userId);
@@ -441,6 +444,7 @@ export const updateEduWorkService = async (userId: string, payload: any) => {
   //   userId,
   // );
 
+  await matchScoreCache.invalidateUser(userId);
   await redis.del(`profile:edit:${userId}`);
   // await redis.del(`feed:details:${userId}`);
   await clearUserFeedDetailsCache(userId);

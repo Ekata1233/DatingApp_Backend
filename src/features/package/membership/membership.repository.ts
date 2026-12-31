@@ -7,6 +7,28 @@ import {
 
 import { prisma } from "../../../prisma/prismaClient";
 
+const membershipLimits = {
+  where: { enabled: true, feature: { active: true }, limit: { not: 0 } },
+  orderBy: { feature: { sortOrder: "asc" } },
+  select: {
+    id: true,
+    featureId: true,
+    feature: {
+      select: {
+        id: true,
+        code: true,
+        title: true,
+        category: true,
+        description: true,
+      },
+    },
+    enabled: true,
+    unlimited: true,
+    limit: true,
+    resetPeriod: true,
+  },
+} as const;
+
 /**
  * Get user's currently active membership.
  */
@@ -41,6 +63,7 @@ export const findCurrentMembership = async (userId: string) => {
           id: true,
           name: true,
           slug: true,
+          limits: membershipLimits,
           tagline: true,
           badgeLabel: true,
         },
@@ -51,6 +74,7 @@ export const findCurrentMembership = async (userId: string) => {
           id: true,
           name: true,
           slug: true,
+          limits: membershipLimits,
           tagline: true,
         },
       },
@@ -102,6 +126,7 @@ export const findMembershipHistory = async (userId: string) => {
           id: true,
           name: true,
           slug: true,
+          limits: membershipLimits,
           tagline: true,
           badgeLabel: true,
         },
@@ -112,6 +137,7 @@ export const findMembershipHistory = async (userId: string) => {
           id: true,
           name: true,
           slug: true,
+          limits: membershipLimits,
         },
       },
 
@@ -128,6 +154,7 @@ export const findMembershipHistory = async (userId: string) => {
 
       payment: {
         select: {
+          transactionNumber: true,
           id: true,
           amount: true,
           currency: true,

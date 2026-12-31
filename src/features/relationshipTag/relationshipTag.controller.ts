@@ -1,3 +1,4 @@
+import { emitChatCounts } from "../chat/socket/chat-counts.socket";
 import { Request, Response } from "express";
 import {
   acceptRelationshipProposalService,
@@ -6,6 +7,7 @@ import {
   relationshipTagService,
 } from "./relationshipTag.service";
 import { getIO } from "../../config/socket";
+import { AppError } from "../rose/AppError";
 import { relationshipTagSchema } from "./relationshipTag.validation";
 
 export const relationshipTagController = {
@@ -59,6 +61,7 @@ export const relationshipTagController = {
 
       // Send to receiver
       io.to(`user:${receiverId}`).emit("message:receive", result.message);
+      void emitChatCounts(result.message.conversationId);
 
       // Send to sender also
       io.to(`user:${senderId}`).emit("message:receive", result.message);
@@ -73,6 +76,13 @@ export const relationshipTagController = {
         data: result.proposal,
       });
     } catch (error: any) {
+      if (error instanceof AppError) {
+        return res.status(error.statusCode).json({
+          success: false,
+          message: error.message,
+        });
+      }
+
       console.error("CREATE PROPOSAL ERROR:", {
         message: error?.message,
         code: error?.code,
@@ -354,6 +364,7 @@ export const relationshipTagController = {
             "message:receive",
             result.acceptedMessage,
           );
+          void emitChatCounts(result.acceptedMessage.conversationId);
 
           // Send to current user A
           io.to(`user:${userId}`).emit(
@@ -399,6 +410,7 @@ export const relationshipTagController = {
             "message:receive",
             breakupSocketPayload,
           );
+          void emitChatCounts(breakupSocketPayload.conversationId);
 
           // =====================================================
           // SEND TO CURRENT USER A
@@ -510,6 +522,7 @@ export const relationshipTagController = {
           "message:receive",
           result.chatMessage,
         );
+        void emitChatCounts(result.chatMessage.conversationId);
       } catch (socketError) {
         console.error("Relationship tag rejection socket error:", socketError);
       }

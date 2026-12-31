@@ -231,16 +231,20 @@ export const getBoostsService = async (
       where: {
         user_id: userId,
         is_active: true,
+        OR: [
+          { expires_at: null },
+          { expires_at: { gt: new Date() } },
+        ],
         ...(type ? { Boost: { name: type } } : {}),
       },
       _sum: {
-        total_boosts: true,
+        remaining_boosts: true,
       },
     }) : null,
   ]);
 
   return {
-    availableBoost: balance?._sum.total_boosts ?? 0,
+    availableBoost: balance?._sum.remaining_boosts ?? 0,
 
     boosts: boosts.map((boost) => ({
       id: boost.id,

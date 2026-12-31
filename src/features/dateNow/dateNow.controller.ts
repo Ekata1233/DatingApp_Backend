@@ -1,3 +1,4 @@
+import { emitChatCounts } from "../chat/socket/chat-counts.socket";
 import { NextFunction, Request, Response } from "express";
 
 import {
@@ -235,13 +236,10 @@ export const approveDatePlanRequestController = async (
 
     const io = getIO();
 
-    // Requested user receives
-    // DATE_CONFIRMED instantly
-    io.to(`user:${result.receiverId}`).emit("message:receive", result.message);
-
-    // Optional:
-    // update sender's other devices too
-    io.to(`user:${result.senderId}`).emit("message:receive", result.message);
+    for (const { receiverId, message } of result.updates) {
+      io.to(`user:${receiverId}`).emit("message:update", message);
+      io.to(`user:${result.senderId}`).emit("message:update", message);
+    }
 
     return res.status(200).json({
       success: true,
@@ -294,6 +292,7 @@ export const declineDatePlanRequestController = async (
     const io = getIO();
 
     io.to(`user:${result.receiverId}`).emit("message:receive", result.message);
+    void emitChatCounts(result.message.conversationId);
 
     return res.status(200).json({
       success: true,
@@ -630,6 +629,7 @@ export const cancelDatePlanController = async (req: Request, res: Response) => {
           "message:receive",
           chat.message,
         );
+        void emitChatCounts(chat.message.conversationId);
       }
     } catch (socketError) {
       console.error(
@@ -687,6 +687,7 @@ export const inviteToDatePlan = async (req: Request, res: Response) => {
     const io = getIO();
 
     io.to(`user:${receiverId}`).emit("message:receive", result.message);
+    void emitChatCounts(result.message.conversationId);
 
     return res.status(201).json({
       success: true,

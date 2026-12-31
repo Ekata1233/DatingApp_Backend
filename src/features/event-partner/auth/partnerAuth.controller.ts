@@ -1,8 +1,10 @@
 import { Request, Response } from "express";
+import { InvalidPartnerRefresh } from "./partnerToken.service";
 import { z } from "zod";
 import { getOrganizerStepName } from "../onboarding/organizer/organizer-progress";
 
 import {
+  refreshPartnerToken,
   sendPartnerOtp,
   verifyPartnerOtp,
   selectPartnerRole,
@@ -71,6 +73,7 @@ export const verifyOtp = async (
     } = req.body;
 
     const result = await verifyPartnerOtp({
+      supportsRefresh: req.body.supportsRefresh === true,
       phoneNumber,
       otp,
       type,
@@ -86,7 +89,7 @@ export const verifyOtp = async (
     };
 
     if (result.type === "HOST") {
-      const { token, partner, pendingInvitations, hostData, ...data } = result;
+      const { tokens, partner, pendingInvitations, hostData, ...data } = result;
       const Host_Data = (hostData ?? pendingInvitations ?? []).map(({ business, ...host }) => ({
         ...host,
         business: {
@@ -98,19 +101,19 @@ export const verifyOtp = async (
       return res.status(status).json({
         success: true,
         message,
-        token,
+        ...tokens,
         Host_Data,
         data: { Organizer_Data: partner, ...data, ...roleFlags },
       });
     }
 
-    const { token, partner, role, onboardingStep, onboardingCompleted, is_register, nextScreen } = result;
+    const { tokens, partner, role, onboardingStep, onboardingCompleted, is_register, nextScreen } = result;
     const { businesses, hosts, ...profile } = partner;
 
     return res.status(status).json({
       success: true,
       message,
-      token,
+      ...tokens,
       data: {
         partner: profile,
         role,
@@ -255,3 +258,15 @@ export const logout = async (
     });
   }
 };
+
+export async function refreshToken(req: Request, res: Response) {
+  try {
+    const tokens = await refreshPartnerToken(req.body?.refreshToken);
+    return res.status(200).json({ success: true, ...tokens });
+  } catch (error) {
+    if (error instanceof InvalidPartnerRefresh) {
+      return res.status(401).json({ success: false, message: "Invalid or expired refresh token" });
+    }
+    return res.status(500).json({ success: false, message: "Unable to refresh session" });
+  }
+}

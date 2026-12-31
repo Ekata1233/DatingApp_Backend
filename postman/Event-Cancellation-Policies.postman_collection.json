@@ -1,0 +1,167 @@
+{
+  "info": {
+    "name": "Admin Event Cancellation Policies",
+    "description": "Run on a test database. Repeat POST with the same title to update, or include id to rename.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:4000/api",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Add all three policies in one request",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/admin/event-cancellation-policy/add",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "[\n  {\n    \"title\": \"Standard · events\",\n    \"description\": \"7+ days before: 90% of the ticket back. 3–7 days: 50%. Under 3 days: no refund. ₹59 + GST fee is non-refundable; guests can take 100% as Event Credit instead.\"\n  },\n  {\n    \"title\": \"Trips & camping\",\n    \"description\": \"15+ days before: 90% of the ticket back. 7–15 days: 50%. Under 7 days: no refund (bus & stay are pre-booked). ₹59 + GST fee is non-refundable.\"\n  },\n  {\n    \"title\": \"Strict · limited seats\",\n    \"description\": \"10+ days before: 90% of the ticket back. 5–10 days: 50%. Under 5 days: no refund. ₹59 + GST fee is non-refundable.\"\n  }\n]"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test(\"All policies saved\", () => { const sent = JSON.parse(pm.request.body.raw); pm.expect(r.data).to.have.lengthOf(sent.length); for (const p of sent) pm.expect(r.data.find(x => x.title === p.title)).to.include(p); });",
+              "pm.test(\"Success flag\", () => pm.expect(r.success).to.eql(true));",
+              "pm.collectionVariables.set(\"policyId\", r.data.find(p => p.title === JSON.parse(pm.request.body.raw)[0].title).id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Get all policies",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/admin/event-cancellation-policy/get-all",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test(\"Success flag\", () => pm.expect(r.success).to.eql(true));",
+              "pm.test(\"Policy list\", () => pm.expect(r.data).to.be.an(\"array\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Find Trips & camping",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/admin/event-cancellation-policy/get-all?title=Trips%20%26%20camping",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test(\"Success flag\", () => pm.expect(r.success).to.eql(true));",
+              "pm.test(\"Filtered policy\", () => { pm.expect(r.data).to.have.lengthOf(1); pm.expect(r.data[0].title).to.eql(\"Trips & camping\"); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Update existing policy by title",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/admin/event-cancellation-policy/add",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Standard · events\",\n  \"description\": \"Updated test cancellation terms\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "const r = pm.response.json();",
+              "pm.test(\"Updated in place\", () => { pm.expect(r.data.id).to.equal(Number(pm.collectionVariables.get(\"policyId\"))); pm.expect(r.data).to.include(JSON.parse(pm.request.body.raw)); });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reject blank description",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/admin/event-cancellation-policy/add",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Standard · events\",\n  \"description\": \" \"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));",
+              "const r = pm.response.json();",
+              "pm.test(\"Success flag\", () => pm.expect(r.success).to.eql(false));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

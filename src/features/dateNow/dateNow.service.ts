@@ -1,3 +1,4 @@
+import { updateDateInvites } from "./dateNow.helper";
 // Date Now Service
 import {
   PlanStatus,
@@ -17,6 +18,7 @@ import {
   UpdateDatePlanActivityDTO,
   UpdateDatePlanInput,
 } from "./dateNow.types";
+import { matchScoreRepository, matchScoreUserSelect } from "../match-score/match-score.repository";
 import { calculateMatchScore } from "../../utils/matchScore.constants";
 import {
   calculateAge,
@@ -49,7 +51,7 @@ export const createDraftDatePlan = async (
   if (!activity) {
     throw new Error("Activity not found");
   }
-  const draftPlan = await prisma.datePlan.create({
+  const { viewCount: _views, ...draftPlan } = await prisma.datePlan.create({
     data: {
       userId,
       activityId,
@@ -148,7 +150,9 @@ export const updateDraftDatePlan = async (
     });
   });
 
-  return updatedPlan;
+  if (!updatedPlan) return null;
+  const { viewCount: _views, ...response } = updatedPlan;
+  return response;
 };
 
 export const publishDatePlan = async (planId: string, userId: string) => {
@@ -851,40 +855,18 @@ export const discoverDatePlan = async (
   const pageItems = ranked.slice(startIndex, startIndex + pageLimit + 1);
   const hasMore = pageItems.length > pageLimit;
   const selectedPlans = pageItems.slice(0, pageLimit);
-// ============================================
-// UPDATE ACTIVE DATE PLAN BOOST VIEW COUNT
-// ============================================
 
-const selectedPlanIds = selectedPlans.map(
-  (plan) => plan.id,
-);
+  // Count feed appearances without changing the plan's last edit time.
+  if (selectedPlans.length) {
+    const ids = selectedPlans.map((plan) => Prisma.sql`${plan.id}::uuid`);
+    await prisma.$executeRaw`
+      UPDATE "DatePlan"
+      SET "viewCount" = COALESCE("viewCount", 0) + 1
+      WHERE id IN (${Prisma.join(ids)})
+        AND "userId" <> ${userId}::uuid
+    `;
+  }
 
-if (selectedPlanIds.length > 0) {
-  const boostNow = new Date();
-
-  await prisma.datePlanUserBoost.updateMany({
-    where: {
-      datePlanId: {
-        in: selectedPlanIds,
-      },
-      userId: {
-        not: userId,
-      },
-      status: "ACTIVE",
-      startedAt: {
-        lte: boostNow,
-      },
-      expiresAt: {
-        gt: boostNow,
-      },
-    },
-    data: {
-      viewCount: {
-        increment: 1,
-      },
-    },
-  });
-}
   // ============================================
   // RESPONSE MAPPING
   // ============================================
@@ -1101,17 +1083,26 @@ export const requestToJoinDatePlan = async (
     }
   }
 
-  return prisma.datePlanRequest.create({
-    data: {
-      planId,
-      requesterId: userId,
-      message,
-      billSuggestionId,
-    },
+  return prisma.$transaction(async (tx) => {
+    const request = await tx.datePlanRequest.create({
+      data: {
+        planId,
+        requesterId: userId,
+        message,
+        billSuggestionId,
+      },
+      include: {
+        billSuggestion: true,
+      },
+    });
 
-    include: {
-      billSuggestion: true,
-    },
+    // Count successful requests without changing the plan's last edit time.
+    await tx.$executeRaw`
+      UPDATE "DatePlan"
+      SET "viewCount" = COALESCE("viewCount", 0) + 1
+      WHERE id = ${planId}::uuid
+    `;
+    return request;
   });
 };
 
@@ -1439,60 +1430,16 @@ export const approveDatePlanRequest = async (
     }
 
     // ======================================
-    // CREATE DATE_CONFIRMED MESSAGE
+    // Update the original invites without adding a second chat message.
     // ======================================
 
-    const message = await tx.chatMessage.create({
-      data: {
-        conversationId: conversation.id,
-
-        senderId,
-
-        messageType: "DATE_CONFIRMED",
-
-        datePlanId: request.planId,
-
-        metadata: {
-          confirmedDateId: confirmedDate.id,
-
-          status: "ACTIVE",
-
-          participantLimit,
-
-          approvedParticipants: newApprovedCount,
-
-          remainingSlots: Math.max(participantLimit - newApprovedCount, 0),
-        },
-      },
-
-      include: {
-        sender: true,
-
-        datePlan: {
-          include: {
-            user: true,
-
-            activity: true,
-
-            quickTitle: true,
-
-            whoPays: true,
-
-            joinRequestGender: true,
-
-            visibility: true,
-
-            requests: {
-              select: {
-                id: true,
-                requesterId: true,
-                status: true,
-              },
-            },
-          },
-        },
-      },
+    const updates = await updateDateInvites(tx, request.planId, senderId, receiverId, {
+      confirmedDateId: confirmedDate.id,
+      participantLimit,
+      approvedParticipants: newApprovedCount,
+      remainingSlots: Math.max(participantLimit - newApprovedCount, 0),
     });
+    const message = updates.find(update => update.receiverId === receiverId)?.message ?? null;
 
     // ======================================
     // UPDATE CONVERSATION TIME
@@ -1509,6 +1456,7 @@ export const approveDatePlanRequest = async (
     });
 
     return {
+      updates,
       approvedRequest,
       confirmedDate,
       conversation,
@@ -1537,7 +1485,7 @@ export const approveDatePlanRequest = async (
 
       conversationId: result.conversation.id,
 
-      messageId: result.message.id,
+      ...(result.message && { messageId: result.message.id }),
 
       senderId,
       receiverId,
@@ -1560,6 +1508,7 @@ export const approveDatePlanRequest = async (
 
     confirmedDateId: result.confirmedDate.id,
 
+    updates: result.updates,
     conversation: result.conversation,
 
     message: result.message,
@@ -2048,56 +1997,11 @@ export const withdrawDatePlanRequest = async (
 // matchScore.service.ts
 
 export const testMatchScore = async (userId: string, targetUserId: string) => {
-  const [currentUser, targetUser] = await Promise.all([
-    prisma.user.findUnique({
-      where: {
-        id: userId,
-      },
-      include: {
-        profile: true,
-        about: true,
-        bio: true,
-        eduWork: true,
-
-        skills: {
-          include: {
-            skill: true,
-          },
-        },
-
-        answer: {
-          include: {
-            option: true,
-            question: true,
-          },
-        },
-      },
-    }),
-
-    prisma.user.findUnique({
-      where: {
-        id: targetUserId,
-      },
-      include: {
-        profile: true,
-        about: true,
-        bio: true,
-        eduWork: true,
-
-        skills: {
-          include: {
-            skill: true,
-          },
-        },
-
-        answer: {
-          include: {
-            option: true,
-            question: true,
-          },
-        },
-      },
-    }),
+  const select = { ...matchScoreUserSelect, full_name: true };
+  const [currentUser, targetUser, vipUsers] = await Promise.all([
+    prisma.user.findUnique({ where: { id: userId }, select }),
+    prisma.user.findUnique({ where: { id: targetUserId }, select }),
+    matchScoreRepository.getVipUsers([userId, targetUserId]),
   ]);
 
   if (!currentUser) {
@@ -2108,7 +2012,7 @@ export const testMatchScore = async (userId: string, targetUserId: string) => {
     throw new Error("Target user not found");
   }
 
-  const score = calculateMatchScore(currentUser, targetUser);
+  const score = calculateMatchScore(currentUser, targetUser, vipUsers.has(userId) && vipUsers.has(targetUserId));
 
   return {
     currentUser: {
@@ -2392,34 +2296,6 @@ export const getDatePlanHistory = async (
     }),
   ]);
 
- 
-// ============================================
-// DATE PLAN BOOST VIEW COUNTS
-// ============================================
-
-const planIds = plans.map((plan) => plan.id);
-
-const boostViewCounts = planIds.length
-  ? await prisma.datePlanUserBoost.groupBy({
-      by: ["datePlanId"],
-      where: {
-        datePlanId: {
-          in: planIds,
-        },
-        userId,
-      },
-      _sum: {
-        viewCount: true,
-      },
-    })
-  : [];
-
-const viewCountMap = new Map(
-  boostViewCounts.map((item) => [
-    item.datePlanId,
-    item._sum.viewCount ?? 0,
-  ]),
-);
   /*
    * Map plans to frontend response.
    */
@@ -2507,7 +2383,7 @@ const viewCountMap = new Map(
     return {
       id: plan.id,
       status: historyStatus,
-       viewCount: viewCountMap.get(plan.id) ?? 0,
+      viewCount: plan.viewCount,
       statusLabel,
       planStatus: plan.status,
       attendance: feedback
@@ -2770,21 +2646,7 @@ export const getDatePlanHistoryDetails = async (
       },
     }),
   ]);
-// ============================================
-// TOTAL DATE PLAN BOOST VIEWS
-// ============================================
 
-const boostViewStats = await prisma.datePlanUserBoost.aggregate({
-  where: {
-    datePlanId: planId,
-    userId,
-  },
-  _sum: {
-    viewCount: true,
-  },
-});
-
-const viewCount = boostViewStats._sum.viewCount ?? 0;
   const confirmed = plan.DateConfirmed?.[0] ?? null;
   const feedback = plan.feedbacks?.[0] ?? null;
 
@@ -2834,7 +2696,7 @@ const viewCount = boostViewStats._sum.viewCount ?? 0;
 
   return {
     id: plan.id,
-viewCount,
+    viewCount: plan.viewCount,
     /**
      * Status
      */
@@ -3110,7 +2972,7 @@ export const cancelDatePlanService = async (userId: string, planId: string) => {
 
   // 4. Cancel plan and get approved requests
   const result = await prisma.$transaction(async (tx) => {
-    const cancelledPlan = await tx.datePlan.update({
+    const { viewCount: _views, ...cancelledPlan } = await tx.datePlan.update({
       where: {
         id: planId,
       },

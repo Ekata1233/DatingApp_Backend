@@ -65,6 +65,11 @@ export const sendPushNotification = async ({
     : undefined;
 
   
+  const isGuestMessage = data.subtype === "GUEST_MESSAGE";
+  if (isGuestMessage) {
+    console.info("[Guest notification] Device token found, sending to FCM", { userId, eventId: data.eventId });
+  }
+
   try {
     const response = await firebaseMessaging.send({
       token: user.device_token,
@@ -97,17 +102,20 @@ export const sendPushNotification = async ({
       },
     });
 
-    console.log(
+    if (!isGuestMessage) console.log(
       "Push notification sent:",
       response,
     );
 
     return response;
   } catch (error: any) {
-    console.error(
-      "FCM push notification error:",
-      error,
-    );
+    if (isGuestMessage) {
+      console.error("[Guest notification] FCM rejected", {
+        userId, eventId: data.eventId, code: error?.code ?? "unknown",
+      });
+    } else {
+      console.error("FCM push notification error:", error);
+    }
 
     throw error;
   }

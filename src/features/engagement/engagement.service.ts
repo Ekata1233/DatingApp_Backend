@@ -465,6 +465,7 @@ export const sendEngagementService = async (
           roseId,
           complimentId,
           giftId,
+          ...(giftPayment ? { pricePaid: String(giftPayment.amount) } : {}),
           matched,
           matchId,
         },

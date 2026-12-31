@@ -1,5 +1,6 @@
 import https from "https";
-import jwt from "jsonwebtoken";
+import { createRefreshToken, getSessionExpiry, issueTokens } from "./token.service";
+import { disconnectSession } from "../../../middleware/socketAuth.middleware";
 
 import { prisma } from "../../../prisma/prismaClient";
 import { generateReferralCode } from "../../../utils/referral";
@@ -363,12 +364,14 @@ export const sendOtp = async ({ phoneNumber }: { phoneNumber: string }) => {
 ========================================================= */
 
 interface VerifyOtpParams {
+  supportsRefresh?: boolean;
   phoneNumber: string;
   otp: string;
   referralCode?: string;
 }
 
 export const verifyOtp = async ({
+  supportsRefresh = false,
   phoneNumber,
   otp,
   referralCode,
@@ -398,6 +401,7 @@ console.log("[OTP DEBUG]", {
   if (hardcodedOtpAllowed && enteredOtp === HARDCODED_OTP) {
 
     return await handleVerifiedUser({
+      supportsRefresh,
       phoneNumber: formattedNumber,
       referralCode,
     });
@@ -482,6 +486,7 @@ console.log("[OTP DEBUG]", {
   // =====================================
 
   const result = await handleVerifiedUser({
+    supportsRefresh,
     phoneNumber: formattedNumber,
     referralCode,
   });
@@ -657,9 +662,11 @@ const userSelect = {
 ========================================================= */
 
 const handleVerifiedUser = async ({
+  supportsRefresh,
   phoneNumber,
   referralCode,
 }: {
+  supportsRefresh: boolean;
   phoneNumber: string;
   referralCode?: string;
 }) => {
@@ -1099,9 +1106,8 @@ const handleVerifiedUser = async ({
   // CREATE SESSION EXPIRY
   // =====================================================
 
-  const sessionExpiry = new Date();
-
-  sessionExpiry.setDate(sessionExpiry.getDate() + 30);
+  const sessionExpiry = getSessionExpiry(supportsRefresh);
+  const { refreshToken, refreshTokenHash } = createRefreshToken();
 
   // =====================================================
   // CREATE USER SESSION
@@ -1119,7 +1125,7 @@ const handleVerifiedUser = async ({
   // SINGLE DEVICE LOGIN
   // ============================================
 
-  const session = await prisma.$transaction(async (tx) => {
+  const { tokens, previous } = await prisma.$transaction(async (tx) => {
     // Lock this user row to serialize concurrent logins.
     await tx.$queryRaw`
     SELECT id FROM users
@@ -1154,6 +1160,10 @@ if (currentUser.account_status === "BLOCKED") {
   );
 }
     // Deactivate all previous sessions.
+    const previous = await tx.userSession.findMany({
+      where: { userId: result.id, isActive: true },
+      select: { id: true },
+    });
     await tx.userSession.updateMany({
       where: {
         userId: result.id,
@@ -1161,35 +1171,23 @@ if (currentUser.account_status === "BLOCKED") {
       },
       data: {
         isActive: false,
+        refreshTokenHash: null,
         logoutAt: new Date(),
       },
     });
 
     // Create the only active session.
-    return tx.userSession.create({
+    const session = await tx.userSession.create({
       data: {
         userId: result.id,
+        refreshTokenHash,
         isActive: true,
         expiresAt: sessionExpiry,
       },
     });
+    return { tokens: issueTokens(session, refreshToken, supportsRefresh), previous };
   });
-  // =====================================================
-  // CREATE JWT
-  // =====================================================
-
-  const token = jwt.sign(
-    {
-      userId: result.id,
-      sessionId: session.id,
-    },
-
-    jwtSecret,
-
-    {
-      expiresIn: "30d",
-    },
-  );
+  for (const session of previous) disconnectSession(session.id);
 
   // =====================================================
   // FINAL RESPONSE
@@ -1198,7 +1196,7 @@ if (currentUser.account_status === "BLOCKED") {
   return {
     user: result,
 
-    token,
+    ...tokens,
 
     is_register: isRegister,
 
@@ -1213,7 +1211,7 @@ if (currentUser.account_status === "BLOCKED") {
 ========================================================= */
 
 export const logoutService = async (userId: string, sessionId: string) => {
-  return await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     // 1. Lock user to prevent concurrent login/logout updates
     await tx.$queryRaw`
       SELECT id FROM users
@@ -1241,6 +1239,7 @@ export const logoutService = async (userId: string, sessionId: string) => {
       },
       data: {
         isActive: false,
+        refreshTokenHash: null,
         logoutAt: new Date(),
       },
     });
@@ -1259,6 +1258,8 @@ export const logoutService = async (userId: string, sessionId: string) => {
       message: "Logged out successfully",
     };
   });
+  disconnectSession(sessionId);
+  return result;
 };
 
 // import https from "https";

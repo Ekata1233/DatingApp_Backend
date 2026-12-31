@@ -15,6 +15,7 @@ export type CreateNotificationParams = (
   message: string;
   data?: Record<string, any>;
   skipPush?: boolean;
+  guestTracking?: { notificationId?: string; pushStatus?: "ACCEPTED" | "SKIPPED" };
 };
 
 export type NotificationCategory =

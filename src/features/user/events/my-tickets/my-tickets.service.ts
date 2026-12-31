@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { guestSummary } from "../../../event/bookingGuest";
 import { hasCompletedPayment } from "../../../event/event.service";
 import { prisma } from "../../../../prisma/prismaClient";
 import type { MyTicketTab, MyTicketsQuery } from "./my-tickets.types";
@@ -7,6 +8,15 @@ const eventSelect = {
   id: true,
   title: true,
   eventDurationType: true,
+  businessDetails: {
+    select: {
+      id: true,
+      brandName: true,
+      logoUrl: true,
+      partner: { select: { id: true, fullName: true, profilePhoto: true } },
+    },
+  },
+  host: { select: { id: true, fullName: true, photoUrl: true } },
   category: { select: { id: true, label: true, value: true, icon: true } },
   photos: {
     where: { photoType: "EVENT" },
@@ -37,7 +47,14 @@ const bookingSelect = {
   event: { select: eventSelect },
   eventDate: { select: dateSelect },
   payment: { select: { status: true, purpose: true, userId: true, referenceId: true, currency: true, amount: true } },
-  tickets: { select: { status: true, checkedInAt: true, refundedAmount: true, qrCodeUrl: true } },
+  tickets: { select: {
+    status: true, checkedInAt: true, refundedAmount: true, qrCodeUrl: true,
+    ticketId: true, ticketType: true,
+    guests: { select: {
+      ...guestSummary, email: true, phoneNumber: true,
+      emergencyContactName: true, emergencyContactPhone: true,
+    } },
+  } },
 } satisfies Prisma.EventBookingSelect;
 
 export async function getMyTickets(userId: string, query: MyTicketsQuery) {
@@ -153,6 +170,15 @@ function eventCard(
     imageUrl: event.photos[0]?.photoUrl ?? null,
     category: event.category,
     eventDurationType: event.eventDurationType,
+    eventPartner: event.businessDetails
+      ? {
+          ...event.businessDetails.partner,
+          businessId: event.businessDetails.id,
+          brandName: event.businessDetails.brandName,
+          logoUrl: event.businessDetails.logoUrl,
+        }
+      : null,
+    host: event.host ?? null,
     startDateTime: date.startDateTime,
     endDateTime: date.endDateTime,
     timezone: date.timezone,
@@ -176,6 +202,9 @@ function bookingCard(
   return {
     ...eventCard(row.event, row.eventDate),
     bookingId: row.id,
+    ticketGuests: row.tickets.map(({ ticketId, ticketType, guests }) => ({
+      ticketId, ticketType, guests,
+    })),
     status: tab === "cancelled" && (row.status === "CONFIRMED" || row.status === "PARTIALLY_CANCELLED" ||
       row.status === "COMPLETED" || row.status === "ATTENDED") ? "EVENT_CANCELLED" : row.status,
     ticketCount: row.ticketCount,

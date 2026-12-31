@@ -256,6 +256,7 @@ const authMiddleware = async (
   if (error?.name === "TokenExpiredError") {
     return res.status(401).json({
       success: false,
+      code: "ACCESS_TOKEN_EXPIRED",
       message: "Token expired",
     });
   }

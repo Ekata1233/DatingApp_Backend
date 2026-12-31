@@ -287,6 +287,10 @@ export const getAdminUserEventsService = async (
 
             guests: {
               select: {
+                id: true,
+                fullName: true,
+                gender: true,
+                age: true,
                 userId: true,
                 isPrimaryGuest: true,
                 checkedInAt: true,
@@ -548,6 +552,9 @@ export const getAdminUserEventsService = async (
       // Tickets
 
       ticketCount: booking.ticketCount,
+      ticketGuests: booking.tickets.map(({ ticketId, ticketType, guests }) => ({
+        ticketId, ticketType, guests,
+      })),
 
       activeTicketCount: validTickets.length,
 

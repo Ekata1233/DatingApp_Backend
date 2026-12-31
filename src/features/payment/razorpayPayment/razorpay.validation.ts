@@ -1,4 +1,5 @@
 
+import { checkoutGuestSchema } from "../../user/events/userEvent.validation";
 import { PaymentPurpose } from "@prisma/client";
 import { z } from "zod";
 
@@ -63,6 +64,7 @@ tickets: z
       ]),
 
       quantity: z.number().int().min(1).max(100),
+      guests: z.array(checkoutGuestSchema).max(200).optional(),
     }).strict(),
   )
   .min(1)

@@ -20,3 +20,11 @@ export const organizerReviewBodySchema = z.strictObject({
   comment: z.string().trim().min(3).max(500).optional(),
   isAnonymous: z.boolean().optional(),
 });
+
+export const myOrganizerReviewsQuerySchema = z.strictObject({
+  businessId: z.string().uuid(),
+  eventId: z.string().uuid(),
+  eventDateId: z.string().uuid().optional(),
+  page: z.coerce.number().int().min(1).max(1000000).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});

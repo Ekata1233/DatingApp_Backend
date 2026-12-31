@@ -217,15 +217,16 @@ export const saveYourEvents = async (
             false,
         };
 
-        if (
-          contactPhone &&
-          contactPhone === partner.phoneNumber.replace(/\D/g, "").slice(-10)
-        ) {
-          throw new OrganizerOnboardingError(
-            400,
-            "Emergency contact must use a different mobile number",
-          );
-        }
+       if (
+  contactPhone &&
+  partner.phoneNumber &&
+  contactPhone === partner.phoneNumber.replace(/\D/g, "").slice(-10)
+) {
+  throw new OrganizerOnboardingError(
+    400,
+    "Emergency contact must use a different mobile number",
+  );
+}
 
         if (
           submitting &&

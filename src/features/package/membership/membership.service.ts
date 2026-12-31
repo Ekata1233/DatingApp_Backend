@@ -260,6 +260,8 @@ export const getMembershipPlanService = async (
 
       name: selectedPackage.name,
       slug: selectedPackage.slug,
+      facilityCount: selectedPackage.limits.length,
+      limits: selectedPackage.limits,
       tagline: selectedPackage.tagline,
 
       billingCycle: currentMembership.price.billingCycle,
@@ -314,6 +316,8 @@ export const getMembershipPlanService = async (
 
       name: selectedPackage.name,
       slug: selectedPackage.slug,
+      facilityCount: selectedPackage.limits.length,
+      limits: selectedPackage.limits,
 
       billingCycle: item.price.billingCycle,
 

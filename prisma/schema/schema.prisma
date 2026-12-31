@@ -71,6 +71,7 @@ model User {
   EventBooking                     EventBooking[]
   eventReviews                     EventReview[]
   businessReviews                  BusinessReview[]
+  organizerFollows                 OrganizerFollow[]
   receivedNotifications            Notification[]                  @relation("ReceivedNotifications")
   sentNotifications                Notification[]                  @relation("SentNotifications")
   rosePurchases                    RosePurchase[]
@@ -140,6 +141,8 @@ model User {
   intention                        IntentionOption?                @relation(fields: [intentionId], references: [id])
   incidentReports                  EventIncidentReport[]           @relation("GuestIncidentReports")
   waitlist                         Waitlist?
+  hostReviews                      HostReview[]
+  organizerReports                 OrganizerReport[]
 
   @@index([phone_number])
   @@index([google_id])
@@ -151,18 +154,19 @@ model User {
 }
 
 model UserSession {
-  id         String    @id @default(uuid()) @db.Uuid
-  userId     String    @db.Uuid
-  isActive   Boolean   @default(true)
-  deviceId   String?
-  deviceName String?
-  ipAddress  String?
-  userAgent  String?
-  expiresAt  DateTime
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
-  logoutAt   DateTime?
-  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokenHash String?   @unique
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @db.Uuid
+  isActive         Boolean   @default(true)
+  deviceId         String?
+  deviceName       String?
+  ipAddress        String?
+  userAgent        String?
+  expiresAt        DateTime
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  logoutAt         DateTime?
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@index([userId, isActive])
@@ -1519,6 +1523,7 @@ model UserGift {
 }
 
 model Payment {
+  transactionNumber  String?              @unique @db.VarChar(50)
   id                 String               @id @default(uuid()) @db.Uuid
   userId             String               @db.Uuid
   amount             Decimal              @db.Decimal(10, 2)
@@ -1653,6 +1658,7 @@ model DatePlanOption {
 
 model DatePlan {
   id                  String              @id @default(uuid()) @db.Uuid
+  viewCount           Int?                @default(0)
   userId              String              @db.Uuid
   activityId          String              @db.Uuid
   title               String?
@@ -1870,7 +1876,6 @@ model DatePlanUserBoost {
   status               DatePlanUserBoostStatus @default(ACTIVE)
   startedAt            DateTime                @default(now())
   expiresAt            DateTime
-  viewCount            Int                     @default(0)
   requestCount         Int                     @default(0)
   approvedRequestCount Int                     @default(0)
   createdAt            DateTime                @default(now())
@@ -2036,6 +2041,7 @@ model WalletGooglePlayPurchase {
 }
 
 model WalletTransaction {
+  transactionNumber  String?              @unique @db.VarChar(50)
   id                 String               @id @default(uuid()) @db.Uuid
   walletId           String               @db.Uuid
   amount             Decimal

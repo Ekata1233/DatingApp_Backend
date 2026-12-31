@@ -430,6 +430,7 @@ export const getUserDetailsService = async (
 
         INTERESTED_IN: {
             interestedIn: user.profile?.interested_in ?? null,
+            sexualOrientation: user.profile?.sexual_orientation ?? null,
         },
 
         LOOKING_FOR: {

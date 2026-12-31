@@ -18,6 +18,7 @@ import {
 import { prisma } from "../../../prisma/prismaClient";
 import { getSeatCapacity, getEventDateBookingSummary, getEventRatingAndReviews, getPublicEventHostDetails, getPublicRelatedEvents, getWhosJoining } from "../../event-partner/events/event.details.helper";
 import { getEventStartingPrice, normalizeUserEventGender } from "./userEvent.utils";
+import type { CheckoutTicket } from "./userEvent.validation";
 
 // ======================================================
 // CONVERT DECIMAL TO NUMBER
@@ -460,8 +461,9 @@ const { events, total } =
     }
   }
 
-  const [{ bookedSeats, inventories }, userLikedEvents] = await Promise.all([
+  const [{ bookedSeats, inventories }, retryDates, userLikedEvents] = await Promise.all([
     findEventSeatData(dateIds, fallbackIds),
+    getRetryPaymentDates(userId, dateIds, now),
     userId && eventIds.length > 0
       ? prisma.eventLike.findMany({
           where: {
@@ -521,6 +523,7 @@ const { events, total } =
       eventId: event.id,
 
       bookingSummary: {
+        canRetryPayment: !!eventDate && retryDates.has(eventDate.id),
         totalCapacity,
         totalRemainingSeats: Math.max(totalCapacity - totalBookedSeats, 0),
       },
@@ -828,6 +831,49 @@ return {
 // ======================================================
 // GET PUBLISHED USER EVENT DETAILS BY ID
 // ======================================================
+
+const publicReviewQuery = {
+  where: { status: "PUBLISHED", isDeleted: false, deletedAt: null },
+  orderBy: { createdAt: "desc" },
+  select: {
+    id: true,
+    rating: true,
+    comment: true,
+    createdAt: true,
+    isAnonymous: true,
+    isVerifiedGuest: true,
+    reply: true,
+    repliedAt: true,
+    user: { select: { id: true, full_name: true } },
+  },
+} as const;
+
+function summarizePublicReviews<T extends {
+  rating: number;
+  isAnonymous: boolean;
+  user: { id: string; full_name: string | null };
+}>(items: T[]) {
+  const totalReviews = items.length;
+  const usersByRating = new Map(
+    [1, 2, 3, 4, 5].map(stars => [stars, new Set<string>()] as const),
+  );
+  let sum = 0;
+  for (const { rating, user } of items) {
+    sum += rating;
+    usersByRating.get(rating)?.add(user.id);
+  }
+  return {
+    averageRating: totalReviews ? Number((sum / totalReviews).toFixed(1)) : 0,
+    totalReviews,
+    ratingCounts: Object.fromEntries(
+      Array.from(usersByRating, ([stars, users]) => [stars, users.size]),
+    ),
+    reviews: items.map(({ user, ...review }) => ({
+      ...review,
+      user: review.isAnonymous ? null : { id: user.id, fullName: user.full_name },
+    })),
+  };
+}
 
 export const getUserEventByIdService = async (
   eventId: string,
@@ -1297,6 +1343,9 @@ const event = await prisma.event.findFirst({
 
       cancellationDescription: true,
 
+      cancellationPolicyId: true,
+      cancellationPolicyConfig: true,
+
       refundPolicy: true,
 
       reschedulingPolicy: true,
@@ -1450,11 +1499,21 @@ if (debugEvent) {
   // ====================================================
 
   const [
+    businessReviews,
     host,
     bookingSummary,
+    retryDates,
     ratingAndReviews,
     relatedEvents,
   ] = await Promise.all([
+    event.businessDetailsId
+      ? prisma.businessReview.findMany({
+          ...publicReviewQuery,
+          where: { ...publicReviewQuery.where, businessId: event.businessDetailsId },
+          select: { ...publicReviewQuery.select, businessId: true, photos: true },
+        })
+      : [],
+
     // ================================================
     // COMPLETE PUBLIC HOST DETAILS
     // ================================================
@@ -1471,6 +1530,8 @@ if (debugEvent) {
           eventDate.id,
         )
       : Promise.resolve(null),
+
+    getRetryPaymentDates(userId, eventDate ? [eventDate.id] : [], now),
 
     // ================================================
     // EVENT RATING AND REVIEWS
@@ -1752,7 +1813,10 @@ const whosJoining = eventDate
     // NEW - BOOKING SUMMARY
     // ================================================
 
-    bookingSummary,
+    bookingSummary: bookingSummary && {
+      ...bookingSummary,
+      canRetryPayment: !!eventDate && retryDates.has(eventDate.id),
+    },
 
     // ================================================
     // NEW - WHO'S JOINING
@@ -1770,7 +1834,7 @@ const whosJoining = eventDate
     totalReviews:
       ratingAndReviews.totalReviews,
 
-    ratingAndReviews,
+    businessReviews: summarizePublicReviews(businessReviews),
 
     // ================================================
     // NEW - RELATED EVENTS
@@ -2736,24 +2800,76 @@ export const calculateEventCheckoutWithTx = async (
 // Does not create booking, payment or ticket records.
 // ======================================================
 
+const guestTicketType = (gender: string | null) => {
+  switch (gender?.trim().toUpperCase()) {
+    case "TRANS_MAN": return "MEN";
+    case "TRANS_WOMAN": return "WOMEN";
+    case "PREFER_NOT_TO_SAY": return "OTHER";
+  }
+  const normalized = normalizeUserEventGender(gender);
+  return normalized === "MAN" ? "MEN" : normalized === "WOMAN" ? "WOMEN" : normalized;
+};
+
+export const prepareCheckoutGuests = (
+  user: { full_name: string | null; gender: string | null } | null,
+  tickets: CheckoutTicket[],
+) => {
+  if (!user?.full_name?.trim()) throw new Error("Complete your profile name before booking");
+
+  return tickets.flatMap(({ ticketType, quantity, guests }) => {
+    const size = ticketType === "COUPLE" ? 2 : 1;
+    const attendees = guests.map((guest, index) => {
+      const type = guestTicketType(guest.gender);
+      if (!type || (size === 1 && type !== ticketType)) {
+        throw new Error(`Invalid gender for ${ticketType} guest ${index + 1}`);
+      }
+      return { ...guest, isPrimaryGuest: false };
+    });
+
+    // Validation reserves exactly one seat across all ticket types for the buyer.
+    if (attendees.length < quantity * size) {
+      if (size === 1 && guestTicketType(user.gender) !== ticketType) {
+        throw new Error("Reserve your own seat under the ticket type matching your profile gender");
+      }
+      attendees.unshift({
+        fullName: user.full_name!.trim(),
+        gender: user.gender ?? "",
+        isPrimaryGuest: true,
+      });
+    }
+
+    return Array.from({ length: quantity }, (_, index) => ({
+      ticketType,
+      guests: attendees.slice(index * size, (index + 1) * size),
+    }));
+  });
+};
+
 export const calculateEventCheckout = async (
   eventId: string,
   eventDateId: string,
   userId: string,
-  tickets: TicketInput[],
+  tickets: CheckoutTicket[],
   couponCode?: string,
 ) => {
   await expireUnpaidEventBookings(eventDateId);
   return prisma.$transaction(
     async (tx) => {
-      return calculateEventCheckoutWithTx(
+      const checkout = await calculateEventCheckoutWithTx(
         tx,
         eventId,
         eventDateId,
         userId,
-        tickets,
+        tickets.map(({ ticketType, quantity }) => ({ ticketType, quantity })),
         couponCode,
       );
+      if (checkout.guestCount === 1) return checkout;
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: { full_name: true, gender: true },
+      });
+      const ticketGuests = prepareCheckoutGuests(user, tickets);
+      return { ...checkout, ticketGuests };
     },
 
     {
@@ -2766,3 +2882,49 @@ export const calculateEventCheckout = async (
     },
   );
 };
+
+async function getRetryPaymentDates(userId: string | null, dateIds: string[], now: Date) {
+  const dates = new Set<string>();
+  if (!userId || !dateIds.length) return dates;
+
+  const bookings = await prisma.eventBooking.findMany({
+    where: {
+      userId, eventDateId: { in: dateIds },
+      status: { in: ["PENDING", "PAYMENT_PENDING"] },
+      paymentStatus: { in: ["UNPAID", "PROCESSING"] },
+      cancelledAt: null, expiredAt: null,
+      createdAt: { gt: new Date(now.getTime() - eventPaymentWindowMs) },
+      OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      event: { status: "PUBLISHED", isDeleted: false, deletedAt: null },
+      eventDate: {
+        status: "SCHEDULED", isBookingEnabled: true, startDateTime: { gt: now },
+        AND: [
+          { OR: [{ bookingOpensAt: null }, { bookingOpensAt: { lte: now } }] },
+          { OR: [{ bookingClosesAt: null }, { bookingClosesAt: { gt: now } }] },
+          { OR: [{ reactivationId: null }, { reactivation: { status: "PUBLISHED" } }] },
+        ],
+      },
+    },
+    select: { id: true, eventDateId: true, paymentId: true, totalAmount: true },
+  });
+  if (!bookings.length) return dates;
+
+  // Match resume's linked payment, or the newest attempt for legacy bookings.
+  const byId = new Map(bookings.map(booking => [booking.id, booking]));
+  const payments = await prisma.payment.findMany({
+    where: { userId, purpose: "EVENT_BOOKING", referenceId: { in: [...byId.keys()] } },
+    orderBy: { created_at: "desc" },
+    select: { id: true, referenceId: true, status: true, payment_id: true, amount: true },
+  });
+  for (const payment of payments) {
+    if (!payment.referenceId) continue;
+    const booking = byId.get(payment.referenceId);
+    if (!booking || (booking.paymentId && booking.paymentId !== payment.id)) continue;
+    byId.delete(booking.id);
+    if (payment.status === "PENDING" && payment.payment_id?.startsWith("order_") &&
+        payment.amount.gt(0) && payment.amount.equals(booking.totalAmount)) {
+      dates.add(booking.eventDateId);
+    }
+  }
+  return dates;
+}

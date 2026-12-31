@@ -411,6 +411,16 @@ export const saveEventService = async (
         await validateCategory(tx, mergedData.categoryId, eventDurationType!);
       }
 
+      if (input.cancellationPolicyId != null) {
+        const policy = await tx.eventCancellationPolicyConfig.findUnique({
+          where: { id: input.cancellationPolicyId },
+          select: { id: true },
+        });
+        if (!policy) {
+          throw new EventServiceError("Invalid cancellation policy ID");
+        }
+      }
+
       // Host validation
       // if (mergedData.hostId) {
       //   await validateHost(tx, mergedData.hostId, businessId);
@@ -454,6 +464,10 @@ export const saveEventService = async (
 
       const data = {
         ...eventData,
+        // A new selection replaces any legacy organizer-entered policy.
+        ...(input.cancellationPolicyId !== undefined
+          ? { cancellationPolicy: null, cancellationDescription: null }
+          : {}),
 
         ...pricingData,
 

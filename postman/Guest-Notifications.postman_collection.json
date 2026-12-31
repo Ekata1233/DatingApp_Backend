@@ -1,0 +1,703 @@
+{
+  "info": {
+    "name": "Event Partner | Guest Notifications",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Set partnerToken without Bearer, businessId and eventId. Set eventDateId for date-specific requests. Preview first. Live requests notify real accounts. Set allowSend to YES immediately before sending one selected request. It resets to NO. Use a test event."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{partnerToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:4000/api",
+      "type": "string"
+    },
+    {
+      "key": "partnerToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "businessId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "eventId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "eventDateId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "allowSend",
+      "value": "NO",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "01 Preview only",
+      "item": [
+        {
+          "name": "All dates",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/event-partner/events/{{eventId}}/guest-messages?businessId={{businessId}}",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const result = pm.response.json();",
+                  "pm.test(\"Success flag\", () => pm.expect(result.success).to.eql(true));",
+                  "pm.test(\"Guest count\", () => pm.expect(result.data.guestCount).to.be.a(\"number\").and.at.least(0));",
+                  "pm.test(\"Five templates\", () => pm.expect(result.data.templates).to.have.keys([\"PICKUP_REMINDER\",\"RUNNING_LATE\",\"VENUE_UPDATE\",\"WEATHER_UPDATE\",\"THANK_YOU\"]));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "One event date",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/event-partner/events/{{eventId}}/guest-messages?businessId={{businessId}}&eventDateId={{eventDateId}}",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const result = pm.response.json();",
+                  "pm.test(\"Success flag\", () => pm.expect(result.success).to.eql(true));",
+                  "pm.test(\"Guest count\", () => pm.expect(result.data.guestCount).to.be.a(\"number\").and.at.least(0));",
+                  "pm.test(\"Five templates\", () => pm.expect(result.data.templates).to.have.keys([\"PICKUP_REMINDER\",\"RUNNING_LATE\",\"VENUE_UPDATE\",\"WEATHER_UPDATE\",\"THANK_YOU\"]));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 Validation checks",
+      "item": [
+        {
+          "name": "Missing token",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/event-partner/events/{{eventId}}/guest-messages?businessId={{businessId}}",
+            "header": [],
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP 401\", () => pm.response.to.have.status(401));",
+                  "const result = pm.response.json();",
+                  "pm.test(\"Success flag\", () => pm.expect(result.success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown template",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/event-partner/events/{{eventId}}/guest-messages?businessId={{businessId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"template\": \"INVALID\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP 400\", () => pm.response.to.have.status(400));",
+                  "const result = pm.response.json();",
+                  "pm.test(\"Success flag\", () => pm.expect(result.success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Empty body",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/event-partner/events/{{eventId}}/guest-messages?businessId={{businessId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP 400\", () => pm.response.to.have.status(400));",
+                  "const result = pm.response.json();",
+                  "pm.test(\"Success flag\", () => pm.expect(result.success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Blank message",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/event-partner/events/{{eventId}}/guest-messages?businessId={{businessId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"   \"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP 400\", () => pm.response.to.have.status(400));",
+                  "const result = pm.response.json();",
+                  "pm.test(\"Success flag\", () => pm.expect(result.success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Over 500 characters",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/event-partner/events/{{eventId}}/guest-messages?businessId={{businessId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP 400\", () => pm.response.to.have.status(400));",
+                  "const result = pm.response.json();",
+                  "pm.test(\"Success flag\", () => pm.expect(result.success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unsupported field",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/event-partner/events/{{eventId}}/guest-messages?businessId={{businessId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Test\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP 400\", () => pm.response.to.have.status(400));",
+                  "const result = pm.response.json();",
+                  "pm.test(\"Success flag\", () => pm.expect(result.success).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 Live notifications | select one request",
+      "item": [
+        {
+          "name": "PICKUP_REMINDER",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/event-partner/events/{{eventId}}/guest-messages?businessId={{businessId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"template\": \"PICKUP_REMINDER\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.collectionVariables.get(\"allowSend\") !== \"YES\") {",
+                  "  console.warn(\"Skipped. Set collection variable allowSend to YES for one live request.\");",
+                  "  pm.execution.skipRequest();",
+                  "} else { pm.collectionVariables.set(\"allowSend\", \"NO\"); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const result = pm.response.json();",
+                  "pm.test(\"Success flag\", () => pm.expect(result.success).to.eql(true));",
+                  "pm.test(\"Guest count\", () => pm.expect(result.data.guestCount).to.be.a(\"number\").and.at.least(0));",
+                  "pm.test(\"All recipients processed\", () => { pm.expect(result.data.failed).to.eql(0); pm.expect(result.data.processed).to.eql(result.data.guestCount); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "RUNNING_LATE",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/event-partner/events/{{eventId}}/guest-messages?businessId={{businessId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"template\": \"RUNNING_LATE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.collectionVariables.get(\"allowSend\") !== \"YES\") {",
+                  "  console.warn(\"Skipped. Set collection variable allowSend to YES for one live request.\");",
+                  "  pm.execution.skipRequest();",
+                  "} else { pm.collectionVariables.set(\"allowSend\", \"NO\"); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const result = pm.response.json();",
+                  "pm.test(\"Success flag\", () => pm.expect(result.success).to.eql(true));",
+                  "pm.test(\"Guest count\", () => pm.expect(result.data.guestCount).to.be.a(\"number\").and.at.least(0));",
+                  "pm.test(\"All recipients processed\", () => { pm.expect(result.data.failed).to.eql(0); pm.expect(result.data.processed).to.eql(result.data.guestCount); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "VENUE_UPDATE",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/event-partner/events/{{eventId}}/guest-messages?businessId={{businessId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"template\": \"VENUE_UPDATE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.collectionVariables.get(\"allowSend\") !== \"YES\") {",
+                  "  console.warn(\"Skipped. Set collection variable allowSend to YES for one live request.\");",
+                  "  pm.execution.skipRequest();",
+                  "} else { pm.collectionVariables.set(\"allowSend\", \"NO\"); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const result = pm.response.json();",
+                  "pm.test(\"Success flag\", () => pm.expect(result.success).to.eql(true));",
+                  "pm.test(\"Guest count\", () => pm.expect(result.data.guestCount).to.be.a(\"number\").and.at.least(0));",
+                  "pm.test(\"All recipients processed\", () => { pm.expect(result.data.failed).to.eql(0); pm.expect(result.data.processed).to.eql(result.data.guestCount); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "WEATHER_UPDATE",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/event-partner/events/{{eventId}}/guest-messages?businessId={{businessId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"template\": \"WEATHER_UPDATE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.collectionVariables.get(\"allowSend\") !== \"YES\") {",
+                  "  console.warn(\"Skipped. Set collection variable allowSend to YES for one live request.\");",
+                  "  pm.execution.skipRequest();",
+                  "} else { pm.collectionVariables.set(\"allowSend\", \"NO\"); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const result = pm.response.json();",
+                  "pm.test(\"Success flag\", () => pm.expect(result.success).to.eql(true));",
+                  "pm.test(\"Guest count\", () => pm.expect(result.data.guestCount).to.be.a(\"number\").and.at.least(0));",
+                  "pm.test(\"All recipients processed\", () => { pm.expect(result.data.failed).to.eql(0); pm.expect(result.data.processed).to.eql(result.data.guestCount); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "THANK_YOU",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/event-partner/events/{{eventId}}/guest-messages?businessId={{businessId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"template\": \"THANK_YOU\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.collectionVariables.get(\"allowSend\") !== \"YES\") {",
+                  "  console.warn(\"Skipped. Set collection variable allowSend to YES for one live request.\");",
+                  "  pm.execution.skipRequest();",
+                  "} else { pm.collectionVariables.set(\"allowSend\", \"NO\"); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const result = pm.response.json();",
+                  "pm.test(\"Success flag\", () => pm.expect(result.success).to.eql(true));",
+                  "pm.test(\"Guest count\", () => pm.expect(result.data.guestCount).to.be.a(\"number\").and.at.least(0));",
+                  "pm.test(\"All recipients processed\", () => { pm.expect(result.data.failed).to.eql(0); pm.expect(result.data.processed).to.eql(result.data.guestCount); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Custom notification",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/event-partner/events/{{eventId}}/guest-messages?businessId={{businessId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"Please meet at Gate 2 at 9 AM.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.collectionVariables.get(\"allowSend\") !== \"YES\") {",
+                  "  console.warn(\"Skipped. Set collection variable allowSend to YES for one live request.\");",
+                  "  pm.execution.skipRequest();",
+                  "} else { pm.collectionVariables.set(\"allowSend\", \"NO\"); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const result = pm.response.json();",
+                  "pm.test(\"Success flag\", () => pm.expect(result.success).to.eql(true));",
+                  "pm.test(\"Guest count\", () => pm.expect(result.data.guestCount).to.be.a(\"number\").and.at.least(0));",
+                  "pm.test(\"All recipients processed\", () => { pm.expect(result.data.failed).to.eql(0); pm.expect(result.data.processed).to.eql(result.data.guestCount); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Edited pickup reminder",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/event-partner/events/{{eventId}}/guest-messages?businessId={{businessId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"template\": \"PICKUP_REMINDER\",\n  \"message\": \"Please arrive 20 minutes early at Gate 2.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.collectionVariables.get(\"allowSend\") !== \"YES\") {",
+                  "  console.warn(\"Skipped. Set collection variable allowSend to YES for one live request.\");",
+                  "  pm.execution.skipRequest();",
+                  "} else { pm.collectionVariables.set(\"allowSend\", \"NO\"); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const result = pm.response.json();",
+                  "pm.test(\"Success flag\", () => pm.expect(result.success).to.eql(true));",
+                  "pm.test(\"Guest count\", () => pm.expect(result.data.guestCount).to.be.a(\"number\").and.at.least(0));",
+                  "pm.test(\"All recipients processed\", () => { pm.expect(result.data.failed).to.eql(0); pm.expect(result.data.processed).to.eql(result.data.guestCount); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pickup reminder for one event date",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/event-partner/events/{{eventId}}/guest-messages?businessId={{businessId}}&eventDateId={{eventDateId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"template\": \"PICKUP_REMINDER\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.collectionVariables.get(\"allowSend\") !== \"YES\") {",
+                  "  console.warn(\"Skipped. Set collection variable allowSend to YES for one live request.\");",
+                  "  pm.execution.skipRequest();",
+                  "} else { pm.collectionVariables.set(\"allowSend\", \"NO\"); }"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Expected HTTP 200\", () => pm.response.to.have.status(200));",
+                  "const result = pm.response.json();",
+                  "pm.test(\"Success flag\", () => pm.expect(result.success).to.eql(true));",
+                  "pm.test(\"Guest count\", () => pm.expect(result.data.guestCount).to.be.a(\"number\").and.at.least(0));",
+                  "pm.test(\"All recipients processed\", () => { pm.expect(result.data.failed).to.eql(0); pm.expect(result.data.processed).to.eql(result.data.guestCount); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

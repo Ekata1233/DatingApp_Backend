@@ -694,6 +694,7 @@ export const sendSocketGiftMessage = async (data: SendSocketGiftInput) => {
             catalogGiftId: giftId,
 
             giftName: giftResult.userGift.giftName,
+            pricePaid: giftResult.userGift.pricePaid.toString(),
 
             targetType,
             targetId,

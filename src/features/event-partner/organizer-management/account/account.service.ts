@@ -1,5 +1,6 @@
 import { prisma } from "../../../../prisma/prismaClient";
 import { AuthenticatedPartner } from "../../../../types/partnerAuth.types";
+import { clearedRefresh } from "../../auth/partnerToken.service";
 
 export async function softDeleteOrganizer(partner: AuthenticatedPartner) {
   // Check ownership and the current session in the same write, even for unscoped tokens.
@@ -15,6 +16,7 @@ export async function softDeleteOrganizer(partner: AuthenticatedPartner) {
       accountStatus: "DELETED",
       deletedAt: new Date(),
       sessionId: null,
+      ...clearedRefresh,
       deviceToken: null,
     },
   });

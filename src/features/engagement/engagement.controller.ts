@@ -1,3 +1,4 @@
+import { emitChatCounts } from "../chat/socket/chat-counts.socket";
 import { Request, Response } from "express";
 import { ZodError } from "zod";
 
@@ -47,6 +48,7 @@ export const sendEngagement = async (req: Request, res: Response) => {
           : message;
 
         io.to(`user:${receiverId}`).emit("message:receive", liveMessage);
+        void emitChatCounts(message.conversationId);
         io.to(`user:${senderId}`).emit("message:receive", liveMessage);
 
         if (rewards.rose || rewards.gift) {

@@ -914,7 +914,8 @@ import type {
 import type { RazorpayWebhookPayload } from "./payment.types";
 import { confirmsEventBooking } from "./handlers/event.handler";
 
-import { calculateEventCheckoutWithTx } from "../user/events/userEvent.service";
+import { calculateEventCheckoutSchema, type CheckoutTicket } from "../user/events/userEvent.validation";
+import { calculateEventCheckoutWithTx, prepareCheckoutGuests } from "../user/events/userEvent.service";
 import { eventPaymentWindowMs } from "./event-payment-window";
 import { expireUnpaidEventBookings } from "./event-booking-expiry";
 
@@ -942,29 +943,13 @@ const roundAmount = (amount: number): number => {
 // ============================================
 // CREATE EVENT BOOKING FOR PAYMENT
 // ============================================
-type EventBookingGuestInput = {
-  fullName: string;
-  email?: string;
-  phoneNumber?: string;
-  age?: number;
-  gender?: string;
-};
-
-type EventBookingTicketGuestInput = {
-  ticketType: "MEN" | "WOMEN" | "OTHER" | "COUPLE";
-  guests: EventBookingGuestInput[];
-};
-
 type CreateEventBookingPaymentInput = {
   purpose: typeof PaymentPurpose.EVENT_BOOKING;
   currency: string;
   eventId: string;
   eventDateId: string;
-  tickets: TicketInput[];
+  tickets: (TicketInput & { guests?: CheckoutTicket["guests"] })[];
   couponCode?: string;
-
-  // NEW
-  ticketGuests?: EventBookingTicketGuestInput[];
 };
 // ======================================================
 // GENERATE UNIQUE EVENT TICKET ID
@@ -1162,285 +1147,48 @@ export const createEventBookingForPayment = async (
           }
 
           // ==========================================
-          // PREPARE GUEST DETAILS - OPTIONAL
+          // Match checkout seats to the individual tickets before saving.
           // ==========================================
+          const parsed = calculateEventCheckoutSchema.safeParse({
+            eventDateId: data.eventDateId,
+            tickets: data.tickets,
+          });
+          if (!parsed.success) throw new Error(parsed.error.issues[0].message);
 
-          const guestGroups = data.ticketGuests;
-
-          const ticketGuestRecords:
-            Prisma.EventBookingGuestCreateWithoutBookingTicketInput[][] =
-              [];
-
-          // ==========================================
-          // CASE 1 - GUEST DETAILS PROVIDED
-          // ==========================================
-
-          if (
-            Array.isArray(guestGroups) &&
-            guestGroups.length > 0
-          ) {
-            // ==========================================
-            // TEMPORARILY DISABLED MANDATORY GUEST GROUPS
-            // ==========================================
-
-            // if (
-            //   guestGroups.length !== individualTickets.length
-            // ) {
-            //   throw new Error(
-            //     "Guest details are required for every ticket",
-            //   );
-            // }
-
-            const remainingGroups = [...guestGroups];
-
-            for (const ticket of individualTickets) {
-              const groupIndex = remainingGroups.findIndex(
-                (group) =>
-                  group.ticketType === ticket.ticketType,
-              );
-
-              // ==========================================
-              // ALLOW MISSING GUEST DETAILS
-              // ==========================================
-
-              if (groupIndex === -1) {
-                // TEMPORARILY DISABLED
-
-                // throw new Error(
-                //   `Guest details missing for ${ticket.ticketType} ticket`,
-                // );
-
-                ticketGuestRecords.push([]);
-
-                continue;
-              }
-
-              const group = remainingGroups.splice(
-                groupIndex,
-                1,
-              )[0];
-
-              const requiredGuestCount =
-                ticket.ticketType === "COUPLE" ? 2 : 1;
-
-              // ==========================================
-              // TEMPORARILY DISABLE EXACT GUEST COUNT
-              // ==========================================
-
-              // if (
-              //   !Array.isArray(group.guests) ||
-              //   group.guests.length !== requiredGuestCount
-              // ) {
-              //   throw new Error(
-              //     `${ticket.ticketType} ticket requires ${requiredGuestCount} guest(s)`,
-              //   );
-              // }
-
-              // ==========================================
-              // ALLOW EMPTY GUEST DETAILS
-              // ==========================================
-
-              if (
-                !Array.isArray(group.guests) ||
-                group.guests.length === 0
-              ) {
-                ticketGuestRecords.push([]);
-
-                continue;
-              }
-
-              // ==========================================
-              // PREVENT EXCESS GUESTS
-              // ==========================================
-
-              if (
-                group.guests.length > requiredGuestCount
-              ) {
-                throw new Error(
-                  `${ticket.ticketType} ticket allows maximum ${requiredGuestCount} guest(s)`,
-                );
-              }
-
-              // ==========================================
-              // VALIDATE PROVIDED GUEST DETAILS
-              // ==========================================
-
-              const guests = group.guests.map(
-                (guest, guestIndex) => {
-                  const fullName = guest.fullName?.trim();
-
-                  if (
-                    !fullName ||
-                    fullName.length > 150
-                  ) {
-                    throw new Error(
-                      "Valid guest full name is required",
-                    );
-                  }
-
-                  if (
-                    guest.age !== undefined &&
-                    (
-                      !Number.isInteger(guest.age) ||
-                      guest.age < 18 ||
-                      guest.age > 120
-                    )
-                  ) {
-                    throw new Error("Invalid guest age");
-                  }
-
-                  return {
-                    fullName,
-
-                    email:
-                      guest.email?.trim() || null,
-
-                    phoneNumber:
-                      guest.phoneNumber?.trim() || null,
-
-                    age:
-                      guest.age ?? null,
-
-                    gender:
-                      guest.gender?.trim() || null,
-
-                    isPrimaryGuest:
-                      guestIndex === 0,
-
-                    isNoShow: false,
-                  };
-                },
-              );
-
-              ticketGuestRecords.push(guests);
-            }
-
-            // ==========================================
-            // PREVENT UNMATCHED GUEST GROUPS
-            // ==========================================
-
-            if (remainingGroups.length > 0) {
-              throw new Error(
-                "Provided guest groups do not match selected tickets",
-              );
-            }
-          } else {
-            // ==========================================
-            // CASE 2 - GUEST DETAILS NOT PROVIDED
-            // ==========================================
-
-            // TEMPORARILY DISABLED
-
-            // if (
-            //   individualTickets.length !== 1 ||
-            //   individualTickets[0].ticketType === "COUPLE"
-            // ) {
-            //   throw new Error(
-            //     "Guest details are required for multiple or couple tickets",
-            //   );
-            // }
-
-            // ==========================================
-            // INITIALIZE EMPTY GUEST RECORDS
-            // ==========================================
-
-            for (
-              let index = 0;
-              index < individualTickets.length;
-              index++
-            ) {
-              ticketGuestRecords.push([]);
-            }
-
-            const fullName = user.full_name?.trim();
-
-            // ==========================================
-            // TEMPORARILY DISABLE PROFILE NAME VALIDATION
-            // ==========================================
-
-            // if (!fullName) {
-            //   throw new Error(
-            //     "Please complete your profile name",
-            //   );
-            // }
-
-            // ==========================================
-            // SINGLE INDIVIDUAL TICKET
-            // USE USER PROFILE IF AVAILABLE
-            // ==========================================
-
-            if (
-              fullName &&
-              individualTickets.length === 1 &&
-              individualTickets[0].ticketType !== "COUPLE"
-            ) {
-              let age: number | null = null;
-
-              if (user.birth_date) {
-                const today = new Date();
-
-                const birthDate = new Date(
-                  user.birth_date,
-                );
-
-                if (
-                  !Number.isNaN(birthDate.getTime()) &&
-                  birthDate <= today
-                ) {
-                  age =
-                    today.getFullYear() -
-                    birthDate.getFullYear();
-
-                  const monthDifference =
-                    today.getMonth() -
-                    birthDate.getMonth();
-
-                  if (
-                    monthDifference < 0 ||
-                    (
-                      monthDifference === 0 &&
-                      today.getDate() < birthDate.getDate()
-                    )
-                  ) {
-                    age--;
-                  }
-                }
-              }
-
-              // ==========================================
-              // CREATE GUEST FROM USER PROFILE
-              // ==========================================
-
-              ticketGuestRecords[0] = [
-                {
-                  user: {
-                    connect: {
-                      id: user.id,
-                    },
-                  },
-
-                  fullName,
-
-                  email:
-                    user.email ?? null,
-
-                  phoneNumber:
-                    user.phone_number ?? null,
-
-                  age,
-
-                  gender:
-                    user.gender
-                      ? String(user.gender)
-                      : null,
-
-                  isPrimaryGuest: true,
-
-                  isNoShow: false,
-                },
-              ];
+          const groups = checkout.guestCount > 1
+            ? prepareCheckoutGuests(user, parsed.data.tickets)
+            : [];
+          const fullName = user.full_name?.trim();
+          const today = new Date();
+          const birth = user.birth_date;
+          let age: number | null = null;
+          if (birth && birth <= today) {
+            age = today.getFullYear() - birth.getFullYear();
+            if (today.getMonth() < birth.getMonth() ||
+              (today.getMonth() === birth.getMonth() && today.getDate() < birth.getDate())) {
+              age--;
             }
           }
+
+          const primaryGuest = fullName ? {
+            user: { connect: { id: user.id } },
+            fullName,
+            email: user.email,
+            phoneNumber: user.phone_number,
+            age,
+            gender: user.gender,
+            isPrimaryGuest: true,
+          } : null;
+
+          const ticketGuestRecords: Prisma.EventBookingGuestCreateWithoutBookingTicketInput[][] =
+            individualTickets.map((ticket, index) => {
+              if (checkout.guestCount === 1) return primaryGuest ? [primaryGuest] : [];
+              const group = groups[index];
+              if (!primaryGuest || group?.ticketType !== ticket.ticketType) {
+                throw new Error("Guest ticket type mismatch");
+              }
+              return group.guests.map(guest => guest.isPrimaryGuest ? primaryGuest : guest);
+            });
 
           // ==========================================
           // ALLOCATE AMOUNTS WITHOUT LOSING PAISE

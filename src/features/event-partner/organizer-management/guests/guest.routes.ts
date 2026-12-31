@@ -1,10 +1,10 @@
 import { Router } from "express";
+import { guestDownloadAuth, downloadGuestList } from "./guest.download";
 
 import {
   getGuestListController,
 } from "./guest.controller";
 import { partnerAuthMiddleware } from "../../../../middleware/partnerAuth.middleware";
-import { requirePartnerRole } from "../../../../middleware/partnerRole.middleware";
 
 const router = Router();
 
@@ -17,6 +17,12 @@ router.get(
   "/:eventId/guests",
   partnerAuthMiddleware,
   getGuestListController,
+);
+
+router.get(
+  "/:eventId/guests/download",
+  guestDownloadAuth,
+  downloadGuestList,
 );
 
 export default router;

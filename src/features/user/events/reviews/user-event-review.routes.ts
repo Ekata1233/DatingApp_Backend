@@ -1,6 +1,7 @@
 import { Router } from "express";
 import authMiddleware from "../../../../middleware/auth.middleware";
 import {
+  getMyOrganizerReviewsController,
   createEventReviewController,
   createOrganizerReviewController,
 } from "./user-event-review.controller";
@@ -13,5 +14,7 @@ router.post(
   authMiddleware,
   createOrganizerReviewController,
 );
+
+router.get("/organizer-reviews/me", authMiddleware, getMyOrganizerReviewsController);
 
 export default router;

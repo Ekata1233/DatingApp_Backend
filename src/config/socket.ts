@@ -1,6 +1,6 @@
 import { Server as HttpServer } from "http";
 import { Server as SocketIOServer } from "socket.io";
-import { AuthenticatedSocket, socketAuthMiddleware } from "../middleware/socketAuth.middleware";
+import { AuthenticatedSocket, registerSessionSockets, socketAuthMiddleware } from "../middleware/socketAuth.middleware";
 import { registerChatSocket } from "../features/chat/socket/chat.socket";
 import { registerEventChatSocket } from "../features/event-partner/chat/eventChat.socket";
 import { presenceService } from "../features/chat/presence/presence.service";
@@ -32,6 +32,7 @@ export const initializeSocket = (server: HttpServer): SocketIOServer => {
    * Authenticate every socket connection
    */
   io.use(socketAuthMiddleware);
+  registerSessionSockets(io);
 
   /**
    * Register socket modules

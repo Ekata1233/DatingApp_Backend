@@ -1,3 +1,4 @@
+import { matchScoreCache } from "../../match-score/match-score.cache";
 import {
   ChildLivingArrangement,
   ChildStatus,
@@ -88,6 +89,7 @@ export const updateProfileService = async (
   //   userId,
   // );
 
+  await matchScoreCache.invalidateUser(userId);
   await redis.del(`profile:edit:${userId}`);
   // await redis.del(`feed:details:${userId}`);
   await clearUserFeedDetailsCache(userId);
@@ -144,6 +146,7 @@ export const updateInterestedInService = async (
   // await queueMatchScoreCalculation(
   //   userId,
   // );
+  await matchScoreCache.invalidateUser(userId);
   await redis.del(`profile:edit:${userId}`);
   // await redis.del(`feed:details:${userId}`);
   await clearUserFeedDetailsCache(userId);
@@ -277,6 +280,7 @@ export const updateReligionService = async (
 
   // await queueMatchScoreCalculation(userId);
 
+  await matchScoreCache.invalidateUser(userId);
   await redis.del(`profile:edit:${userId}`);
 
   await clearUserFeedDetailsCache(userId);
@@ -359,6 +363,7 @@ export const updateLookingForService = async (
   });
 
   // 4. Clear cache
+  await matchScoreCache.invalidateUser(userId);
   await redis.del(`profile:edit:${userId}`);
 
   await clearUserFeedDetailsCache(userId);
@@ -642,6 +647,7 @@ export const updateUserAnswerService = async (
   //   userId,
   // );
 
+  await matchScoreCache.invalidateUser(userId);
   await redis.del(`profile:edit:${userId}`);
   // await redis.del(`feed:details:${userId}`);
   await clearUserFeedDetailsCache(userId);
@@ -707,6 +713,7 @@ export const updateEducationService = async (
   //   userId,
   // );
 
+  await matchScoreCache.invalidateUser(userId);
   await redis.del(`profile:edit:${userId}`);
   // await redis.del(`feed:details:${userId}`);
   await clearUserFeedDetailsCache(userId);
@@ -783,6 +790,7 @@ export const updateWorkService = async (
   // );
 
   await clearFeedUserCache(userId);
+  await matchScoreCache.invalidateUser(userId);
   await redis.del(`profile:edit:${userId}`);
   // await redis.del(`feed:details:${userId}`);
   await clearUserFeedDetailsCache(userId);
@@ -905,6 +913,7 @@ export const updateFamilyProfileService = async (
   //   userId,
   // );
 
+  await matchScoreCache.invalidateUser(userId);
   await redis.del(`profile:edit:${userId}`);
   // await redis.del(`feed:details:${userId}`);
   await clearUserFeedDetailsCache(userId);
@@ -991,6 +1000,7 @@ export const updateLanguageService = async (
   //   userId,
   // );
 
+  await matchScoreCache.invalidateUser(userId);
   await redis.del(`profile:edit:${userId}`);
   // await redis.del(`feed:details:${userId}`);
   await clearUserFeedDetailsCache(userId);

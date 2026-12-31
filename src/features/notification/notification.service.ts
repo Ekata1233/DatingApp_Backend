@@ -17,10 +17,16 @@ export const createNotification = async ({
   message,
   data,
   skipPush = false,
+  guestTracking,
 }: CreateNotificationParams) => {
   if (senderId == null && type !== NotificationType.EVENT_PUBLISHED) {
     throw new Error("A sender is required for this notification type");
   }
+
+  const guest = data?.subtype === "GUEST_MESSAGE"
+    ? { eventId: data.eventId, eventDateId: data.eventDateId, userId: receiverId }
+    : undefined;
+  if (guest) console.info("[Guest notification] Recipient selected", guest);
 
   const notification = await prisma.notification.create({
     data: {
@@ -35,8 +41,14 @@ export const createNotification = async ({
 
 
   // 🔥 REAL-TIME EMIT
+  if (guest) {
+    if (guestTracking) guestTracking.notificationId = notification.id;
+    console.info("[Guest notification] Saved", { ...guest, notificationId: notification.id });
+  }
   const io = getIO();
   io.to(receiverId).emit("new_notification", notification);
+
+  if (guest) console.info("[Guest notification] Socket event emitted", guest);
 
   // Badge increment
   await incrementBadgeCount(receiverId);
@@ -66,6 +78,9 @@ export const createNotification = async ({
       senderId,
       receiverId,
       type,
+      onSkipped: guest
+        ? reason => console.warn("[Guest notification] Push skipped", { ...guest, reason })
+        : undefined,
     });
 
   // ==========================================
@@ -73,14 +88,24 @@ export const createNotification = async ({
   // ==========================================
 
   if (canSendPush) {
-    await sendPushNotification({
+    const messageId = await sendPushNotification({
       userId: receiverId,
       type,
       title,
       body: message ?? "",
       data,
     });
-  } else {
+    if (guest) {
+      if (guestTracking) guestTracking.pushStatus = messageId ? "ACCEPTED" : "SKIPPED";
+      if (messageId) {
+        console.info("[Guest notification] FCM accepted", { ...guest, messageId });
+      } else {
+        console.warn("[Guest notification] Push skipped", { ...guest, reason: "missing_device_token" });
+      }
+    }
+  } else if (guest && guestTracking) {
+    guestTracking.pushStatus = "SKIPPED";
+  } else if (!guest) {
     console.log(
       `Push notification skipped for receiver: ${receiverId}`,
     );

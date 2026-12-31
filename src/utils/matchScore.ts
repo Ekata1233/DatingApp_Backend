@@ -556,36 +556,10 @@ export function familyProfileScore(
     return 0;
   }
 
-  let score = 0;
-
-  if (me.familyStatusId && me.familyStatusId === other.familyStatusId) {
-    score += 2;
-  }
-
-  if (me.familyTypeId && me.familyTypeId === other.familyTypeId) {
-    score += 2;
-  }
-
-  if (me.familyIncomeId && me.familyIncomeId === other.familyIncomeId) {
-    score += 2;
-  }
-
-  if (me.familyHomeId && me.familyHomeId === other.familyHomeId) {
-    score += 1;
-  }
-
-  if (me.nativePlaceId && me.nativePlaceId === other.nativePlaceId) {
-    score += 1;
-  }
-
-  if (me.siblingRelationId && me.siblingRelationId === other.siblingRelationId) {
-    score += 1;
-  }
-
-  if (me.siblingMaritalId && me.siblingMaritalId === other.siblingMaritalId) {
-    score += 1;
-  }
-
+  const fields = [
+    "familyStatusId", "familyTypeId", "familyIncomeId", "familyHomeId", "nativePlaceId",
+  ];
+  const score = fields.filter(key => me[key] != null && me[key] === other[key]).length;
   return score;
 }
 
@@ -897,61 +871,8 @@ export function languageScore(
   return Math.round(similarity * 5);
 }
 
-// =======================
-// BIO SCORE
-// =======================
-export function bioScore(
-  myBio?: string,
-  otherBio?: string
-) {
-  if (!myBio || !otherBio)
-    return 0;
-
-  const myLength = myBio.trim().length;
-  const otherLength = otherBio.trim().length;
-
-  if (myLength >= 100 && otherLength >= 100)
-    return 3;
-
-  if (myLength >= 50 && otherLength >= 50)
-    return 2;
-
-  return 1;
-}
-
-// =======================
-// PHOTO SCORE
-// =======================
-export function photoScore(
-  myPhotos: number,
-  otherPhotos: number
-) {
-  const minPhotos = Math.min(myPhotos, otherPhotos);
-
-  if (minPhotos >= 5) return 5;
-
-  if (minPhotos >= 4) return 4;
-
-  if (minPhotos >= 3) return 3;
-
-  if (minPhotos >= 2) return 2;
-
-  if (minPhotos >= 1) return 1;
-
-  return 0;
-}
-
-// =======================
-// PROFILE COMPLETENESS SCORE
-// =======================
-export function profileCompletenessScore(user: any) {
-  let score = 0;
-
-  // if (user.bio?.trim()) score += 2;
-
-  if (user.photos?.length >= 5) score += 3;
-
-  return score;
+export function intentionScore(myId?: string | null, otherId?: string | null) {
+  return myId && myId === otherId ? 11 : 0;
 }
 
 /**
@@ -978,22 +899,14 @@ export function getAnswerValues(
     .map((a) => a.option.value);
 }
 
-export function multiSelectScore(
-  my: string[] = [],
-  other: string[] = []
-): number {
-  if (!my.length || !other.length) return 0;
+// Missing answers are not comparable. Disjoint nonempty answers score zero.
+export function multiSelectScore(my: string[] = [], other: string[] = []): number | null {
+  const normalize = (values: string[]) =>
+    new Set(values.map(value => value.trim().toLowerCase()).filter(Boolean));
+  const mine = normalize(my);
+  const theirs = normalize(other);
+  if (!mine.size || !theirs.size) return null;
 
-  const mySet = new Set(my.map(v => v.toLowerCase()));
-  const otherSet = new Set(other.map(v => v.toLowerCase()));
-
-  const common = [...mySet].filter(v => otherSet.has(v)).length;
-
-  if (common >= 5) return 5;
-  if (common === 4) return 4.5;
-  if (common === 3) return 4;
-  if (common === 2) return 3;
-  if (common === 1) return 2;
-
-  return 0;
+  const common = [...mine].filter(value => theirs.has(value)).length;
+  return common / (mine.size + theirs.size - common);
 }

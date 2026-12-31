@@ -1,6 +1,7 @@
 import { Router } from "express";
 
 import {
+  refreshToken,
   sendOtp,
   verifyOtp,
   selectRole,
@@ -17,6 +18,8 @@ const router = Router();
 // ======================================================
 // PUBLIC ROUTES
 // ======================================================
+
+router.post("/auth/refresh-token", refreshToken);
 
 router.post(
   "/auth/send-otp",

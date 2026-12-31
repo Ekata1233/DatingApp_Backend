@@ -1,3 +1,4 @@
+import { emitChatCounts } from "../chat/socket/chat-counts.socket";
 import {
   Prisma,
   TransactionStatus,
@@ -77,7 +78,7 @@ export const sendGiftService = async (
   }
 
 
-  const result = await prisma.$transaction(async (tx) => {
+  const { conversationId, ...result } = await prisma.$transaction(async (tx) => {
     // Wallet
     const wallet = await tx.wallet.findUnique({
       where: {
@@ -190,6 +191,7 @@ export const sendGiftService = async (
     });
 
     return {
+      conversationId: conversation.id,
       walletBalance: updatedWallet.balance,
       gift: {
         ...userGift,
@@ -202,6 +204,8 @@ export const sendGiftService = async (
     };
 
   });
+
+  void emitChatCounts(conversationId);
 
   // 🔔 Send notification AFTER transaction successfully commits
   // createNotification({

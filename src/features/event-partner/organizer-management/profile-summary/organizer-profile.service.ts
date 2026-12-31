@@ -5,6 +5,7 @@ import { prisma } from "../../../../prisma/prismaClient";
 
 export const getPublicOrganizerProfileService = async (
   businessId: string,
+  userId?: string,
 ) => {
   const now = new Date();
 
@@ -20,6 +21,9 @@ export const getPublicOrganizerProfileService = async (
 
     select: {
       id: true,
+      followers: userId
+        ? { where: { userId }, select: { userId: true } }
+        : false,
       legalName: true,
       tradeName: true,
       brandName: true,
@@ -926,6 +930,8 @@ const reviewFilter: Prisma.BusinessReviewWhereInput = {
   // 10. FINAL RESPONSE
   // ==========================================
 
+  const isFollowing = Boolean(business.followers?.length);
+
   return {
     profile: {
       businessId: business.id,
@@ -966,15 +972,15 @@ const reviewFilter: Prisma.BusinessReviewWhereInput = {
     },
 
     actions: {
-      isAuthenticated: false,
+      isAuthenticated: Boolean(userId),
 
-      isFollowing: false,
+      isFollowing,
 
-      canFollow: false,
+      canFollow: Boolean(userId) && !isFollowing,
 
       canMessage: false,
 
-      requiresLogin: true,
+      requiresLogin: !userId,
     },
 
     statistics: {
