@@ -3,6 +3,7 @@ import { z } from "zod";
 const title = z.string().trim().min(1, "Title is required").max(150);
 
 const policySchema = z.object({
+  id: z.number().int().positive().max(2147483647).optional(),
   title,
   description: z.string().trim().min(1, "Description is required").max(5000),
 }).strict();

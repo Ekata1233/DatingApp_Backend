@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Admin Event Cancellation Policies",
-    "description": "Run once on an empty test database. The first request creates three policies in one transaction.",
+    "description": "Run on a test database. Repeat POST with the same title to update, or include id to rename.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -37,10 +37,11 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
               "const r = pm.response.json();",
               "pm.test(\"All policies saved\", () => { const sent = JSON.parse(pm.request.body.raw); pm.expect(r.data).to.have.lengthOf(sent.length); for (const p of sent) pm.expect(r.data.find(x => x.title === p.title)).to.include(p); });",
-              "pm.test(\"Success flag\", () => pm.expect(r.success).to.eql(true));"
+              "pm.test(\"Success flag\", () => pm.expect(r.success).to.eql(true));",
+              "pm.collectionVariables.set(\"policyId\", r.data.find(p => p.title === JSON.parse(pm.request.body.raw)[0].title).id);"
             ]
           }
         }
@@ -97,7 +98,7 @@
       ]
     },
     {
-      "name": "Reject duplicate title",
+      "name": "Update existing policy by title",
       "request": {
         "method": "POST",
         "url": "{{baseUrl}}/admin/event-cancellation-policy/add",
@@ -112,7 +113,7 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"title\": \"Standard · events\",\n  \"description\": \"7+ days before: 90% of the ticket back. 3–7 days: 50%. Under 3 days: no refund. ₹59 + GST fee is non-refundable; guests can take 100% as Event Credit instead.\"\n}"
+          "raw": "{\n  \"title\": \"Standard · events\",\n  \"description\": \"Updated test cancellation terms\"\n}"
         }
       },
       "event": [
@@ -121,9 +122,9 @@
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));",
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
               "const r = pm.response.json();",
-              "pm.test(\"Success flag\", () => pm.expect(r.success).to.eql(false));"
+              "pm.test(\"Updated in place\", () => { pm.expect(r.data.id).to.equal(Number(pm.collectionVariables.get(\"policyId\"))); pm.expect(r.data).to.include(JSON.parse(pm.request.body.raw)); });"
             ]
           }
         }
