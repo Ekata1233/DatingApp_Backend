@@ -126,7 +126,10 @@ export const findOwnedEvent = async (
       }),
     },
 
-    include: eventDetailsInclude,
+    include: {
+      cancellationPolicyConfig: true,
+      ...eventDetailsInclude,
+    },
   });
 };
 // ======================================================

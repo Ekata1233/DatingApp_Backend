@@ -1343,6 +1343,9 @@ const event = await prisma.event.findFirst({
 
       cancellationDescription: true,
 
+      cancellationPolicyId: true,
+      cancellationPolicyConfig: true,
+
       refundPolicy: true,
 
       reschedulingPolicy: true,
