@@ -8,7 +8,6 @@ import {
   CrowdMix,
   EventIntent,
   EventDressCode,
-  EventCancellationPolicy,
   EventSafetyOption,
   type Prisma,
   TripType,
@@ -284,11 +283,11 @@ export const saveEventSchema = z.object({
   afterEventLine: stringArray.optional(),
 
   // Cancellation
-  cancellationPolicy: z.nativeEnum(
-    EventCancellationPolicy
-  ).nullable().optional(),
-
-  cancellationDescription: optionalText,
+  cancellationPolicyId: z
+    .union([z.number(), z.string().trim().regex(/^\d+$/).transform(Number)])
+    .pipe(z.number().int().positive().max(2147483647))
+    .nullable()
+    .optional(),
   refundPolicy: optionalText,
   reschedulingPolicy: optionalText,
 
