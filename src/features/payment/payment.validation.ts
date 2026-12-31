@@ -50,6 +50,7 @@
 
 //razorpay
 
+import { checkoutGuestSchema } from "../user/events/userEvent.validation";
 import { PaymentPurpose } from "@prisma/client";
 import { z } from "zod";
 
@@ -97,6 +98,7 @@ export const createPaymentsOrderSchema = z
           ]),
 
           quantity: z.number().int().min(1).max(10),
+          guests: z.array(checkoutGuestSchema).max(200).optional(),
         }).strict(),
       )
       .min(1)

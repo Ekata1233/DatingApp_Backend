@@ -385,7 +385,7 @@ export const calculateEventCheckoutController =
         userId,
         eventId,
         eventDateId,
-        tickets,
+        tickets: tickets.map(({ ticketType, quantity }) => ({ ticketType, quantity })),
       });
 
       // STEP 4 - Calculate checkout

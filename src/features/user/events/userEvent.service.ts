@@ -18,6 +18,7 @@ import {
 import { prisma } from "../../../prisma/prismaClient";
 import { getSeatCapacity, getEventDateBookingSummary, getEventRatingAndReviews, getPublicEventHostDetails, getPublicRelatedEvents, getWhosJoining } from "../../event-partner/events/event.details.helper";
 import { getEventStartingPrice, normalizeUserEventGender } from "./userEvent.utils";
+import type { CheckoutTicket } from "./userEvent.validation";
 
 // ======================================================
 // CONVERT DECIMAL TO NUMBER
@@ -2796,24 +2797,76 @@ export const calculateEventCheckoutWithTx = async (
 // Does not create booking, payment or ticket records.
 // ======================================================
 
+const guestTicketType = (gender: string | null) => {
+  switch (gender?.trim().toUpperCase()) {
+    case "TRANS_MAN": return "MEN";
+    case "TRANS_WOMAN": return "WOMEN";
+    case "PREFER_NOT_TO_SAY": return "OTHER";
+  }
+  const normalized = normalizeUserEventGender(gender);
+  return normalized === "MAN" ? "MEN" : normalized === "WOMAN" ? "WOMEN" : normalized;
+};
+
+export const prepareCheckoutGuests = (
+  user: { full_name: string | null; gender: string | null } | null,
+  tickets: CheckoutTicket[],
+) => {
+  if (!user?.full_name?.trim()) throw new Error("Complete your profile name before booking");
+
+  return tickets.flatMap(({ ticketType, quantity, guests }) => {
+    const size = ticketType === "COUPLE" ? 2 : 1;
+    const attendees = guests.map((guest, index) => {
+      const type = guestTicketType(guest.gender);
+      if (!type || (size === 1 && type !== ticketType)) {
+        throw new Error(`Invalid gender for ${ticketType} guest ${index + 1}`);
+      }
+      return { ...guest, isPrimaryGuest: false };
+    });
+
+    // Validation reserves exactly one seat across all ticket types for the buyer.
+    if (attendees.length < quantity * size) {
+      if (size === 1 && guestTicketType(user.gender) !== ticketType) {
+        throw new Error("Reserve your own seat under the ticket type matching your profile gender");
+      }
+      attendees.unshift({
+        fullName: user.full_name!.trim(),
+        gender: user.gender ?? "",
+        isPrimaryGuest: true,
+      });
+    }
+
+    return Array.from({ length: quantity }, (_, index) => ({
+      ticketType,
+      guests: attendees.slice(index * size, (index + 1) * size),
+    }));
+  });
+};
+
 export const calculateEventCheckout = async (
   eventId: string,
   eventDateId: string,
   userId: string,
-  tickets: TicketInput[],
+  tickets: CheckoutTicket[],
   couponCode?: string,
 ) => {
   await expireUnpaidEventBookings(eventDateId);
   return prisma.$transaction(
     async (tx) => {
-      return calculateEventCheckoutWithTx(
+      const checkout = await calculateEventCheckoutWithTx(
         tx,
         eventId,
         eventDateId,
         userId,
-        tickets,
+        tickets.map(({ ticketType, quantity }) => ({ ticketType, quantity })),
         couponCode,
       );
+      if (checkout.guestCount === 1) return checkout;
+      const user = await tx.user.findUnique({
+        where: { id: userId },
+        select: { full_name: true, gender: true },
+      });
+      const ticketGuests = prepareCheckoutGuests(user, tickets);
+      return { ...checkout, ticketGuests };
     },
 
     {

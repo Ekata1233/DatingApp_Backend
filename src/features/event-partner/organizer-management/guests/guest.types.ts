@@ -35,6 +35,7 @@ export interface GuestListCounts {
 }
 
 export interface GuestListItem {
+  ticketGuests: import("../../../event/bookingGuest").TicketGuestSummary[];
   id: string;
   userId: string | null;
   bookingId: string;

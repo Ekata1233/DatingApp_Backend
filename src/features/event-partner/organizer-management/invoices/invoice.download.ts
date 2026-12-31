@@ -1,11 +1,13 @@
 import type { Response } from "express";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import puppeteer, { type Page } from "puppeteer";
 import { prisma } from "../../../../prisma/prismaClient";
 import type { PartnerRequest } from "../../../../types/partnerAuth.types";
-import { getGuestInvoiceDetailsService, getGuestInvoicesService } from "./invoice.service";
+import { getGuestInvoiceDetailsService, getGuestInvoicesService, getWelvorsInvoicesService } from "./invoice.service";
 import type { GuestInvoiceDetailsResponse } from "./invoice.types";
-import { guestInvoiceDetailsParamsSchema, invoiceQuerySchema } from "./invoice.validation";
+import { guestInvoiceDetailsParamsSchema, invoiceQuerySchema, welvorsInvoiceQuerySchema } from "./invoice.validation";
 import { invoiceZip } from "./invoice.zip";
 import { invoiceLink } from "./invoice.link";
 import { getGuestListService, GuestListError } from "../guests/guest.service";
@@ -16,6 +18,82 @@ const date = new Intl.DateTimeFormat("en-IN", {
 const money = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const escapeText = (value: string) =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+const monthlyDownload = welvorsInvoiceQuerySchema.required();
+
+export async function downloadWelvorsInvoice(req: PartnerRequest, res: Response) {
+  const fail = (status: number, message: string) => res.status(status).json({ success: false, message });
+  res.set("Cache-Control", "private, no-store");
+  const partner = req.partner;
+  if (!partner?.id || !partner.businessId || partner.role !== "ORGANIZER") {
+    return fail(403, "Organizer access is required");
+  }
+  const query = monthlyDownload.safeParse(req.query);
+  if (!query.success || req.query.year === undefined) {
+    return fail(400, "Provide a month (1–12) and year (2020–2100)");
+  }
+  const { month, year } = query.data;
+  try {
+    const business = await prisma.businessDetails.findFirst({
+      where: { id: partner.businessId, partnerId: partner.id },
+      select: { id: true },
+    });
+    if (!business) return fail(403, "Access denied to this business");
+    const summary = await getWelvorsInvoicesService(business.id, { month, year });
+    const item = summary?.items.find(row => row.month === month && row.year === year);
+    if (!summary || !item) return fail(404, "Invoice summary not found");
+
+    const { organizer } = summary;
+    const amount = (value: number | null) => value == null ? "—" : `INR ${money.format(value)}`;
+    const rate = (value: number | null) => value == null ? "" : ` (${value}%)`;
+    const chrome = process.platform === "win32" && process.env.ProgramFiles
+      ? join(process.env.ProgramFiles, "Google", "Chrome", "Application", "chrome.exe")
+      : undefined;
+    const browser = await puppeteer.launch({
+      headless: true,
+      executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || (chrome && existsSync(chrome) ? chrome : undefined),
+    });
+    try {
+      const page = await browser.newPage();
+      await page.setJavaScriptEnabled(false);
+      await page.setContent(`<!doctype html><meta charset="utf-8">
+        <style>
+          body{font:14px/1.6 Arial,sans-serif;color:#192f42;overflow-wrap:anywhere}
+          header,footer{border-top:3px solid #08796c;padding-top:14px}
+          strong{color:#08796c;font-size:20px} span{float:right;color:#08796c;font-weight:bold}
+          h1{margin:35px 0 0;font-size:26px} p{margin:4px 0 24px}
+          table{width:100%;border-collapse:collapse;margin:32px 0}
+          td{border-bottom:1px solid #dce4ea;padding:12px}td+td{text-align:right}
+          tr:last-child{background:#e9f6f3;font-weight:bold}footer{font-size:12px;color:#465e70}
+        </style>
+        <header><span>${item.status}</span><strong>${escapeText(summary.supplierBrandName)}</strong>
+        <br>${escapeText(summary.supplierName)}</header>
+        <h1>Invoice summary · ${escapeText(item.monthLabel)}</h1>
+        <p>Invoice number: ${escapeText(item.invoiceNumber ?? "Pending")}<br>
+        ${item.issuedAt ? "Issued: " + date.format(item.issuedAt) : "Expected issue date: " + escapeText(item.expectedIssueDate)}</p>
+        <b>Organizer</b>
+        <p>${escapeText(organizer.legalName || organizer.brandName || organizer.businessId)}
+        <br>GSTIN: ${escapeText(organizer.gstin || "—")}</p>
+        <table>
+          <tr><td>Events</td><td>${item.eventCount}</td></tr>
+          <tr><td>Commission${rate(item.commissionPercentage)}</td><td>${amount(item.commissionAmount)}</td></tr>
+          <tr><td>GST${rate(item.gstPercentage)}</td><td>${amount(item.gstAmount)}</td></tr>
+          <tr><td>Invoice total</td><td>${amount(item.invoiceTotal)}</td></tr>
+        </table>
+        <footer>This monthly summary is not an issued tax invoice. A dash indicates unavailable information.</footer>`);
+      const pdf = await page.pdf({
+        format: "A4", printBackground: true,
+        margin: { top: "20mm", bottom: "20mm", left: "18mm", right: "18mm" },
+      });
+      return res.attachment(`welvors-invoice-${year}-${String(month).padStart(2, "0")}.pdf`).send(Buffer.from(pdf));
+    } finally {
+      await browser.close();
+    }
+  } catch (error) {
+    console.error("Welvors invoice download failed", error);
+    if (!res.headersSent) return fail(500, "Failed to download Welvors invoice");
+  }
+}
 
 async function loadDate(businessId: string, id: string) {
   const result = await getGuestInvoiceDetailsService(businessId, id, { page: 1, limit: 100 });

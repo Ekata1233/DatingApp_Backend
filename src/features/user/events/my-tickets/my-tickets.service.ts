@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { guestSummary } from "../../../event/bookingGuest";
 import { hasCompletedPayment } from "../../../event/event.service";
 import { prisma } from "../../../../prisma/prismaClient";
 import type { MyTicketTab, MyTicketsQuery } from "./my-tickets.types";
@@ -46,7 +47,14 @@ const bookingSelect = {
   event: { select: eventSelect },
   eventDate: { select: dateSelect },
   payment: { select: { status: true, purpose: true, userId: true, referenceId: true, currency: true, amount: true } },
-  tickets: { select: { status: true, checkedInAt: true, refundedAmount: true, qrCodeUrl: true } },
+  tickets: { select: {
+    status: true, checkedInAt: true, refundedAmount: true, qrCodeUrl: true,
+    ticketId: true, ticketType: true,
+    guests: { select: {
+      ...guestSummary, email: true, phoneNumber: true,
+      emergencyContactName: true, emergencyContactPhone: true,
+    } },
+  } },
 } satisfies Prisma.EventBookingSelect;
 
 export async function getMyTickets(userId: string, query: MyTicketsQuery) {
@@ -194,6 +202,9 @@ function bookingCard(
   return {
     ...eventCard(row.event, row.eventDate),
     bookingId: row.id,
+    ticketGuests: row.tickets.map(({ ticketId, ticketType, guests }) => ({
+      ticketId, ticketType, guests,
+    })),
     status: tab === "cancelled" && (row.status === "CONFIRMED" || row.status === "PARTIALLY_CANCELLED" ||
       row.status === "COMPLETED" || row.status === "ATTENDED") ? "EVENT_CANCELLED" : row.status,
     ticketCount: row.ticketCount,
